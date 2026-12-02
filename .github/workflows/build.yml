@@ -161,3 +161,7 @@ jobs:
             dist/SHA256SUMS
           generate_release_notes: true
           fail_on_unmatched_files: true
+      - name: Update repo.zakius.xyz
+        env:
+          GH_TOKEN: ${{ secrets.REPO_DISPATCH_TOKEN }}
+        run: gh api repos/zakius/repo/dispatches -f event_type=release
