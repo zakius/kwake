@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="addon">
+  <id>io.github.zakius.kwake</id>
+  <extends>org.kde.plasmashell</extends>
+  <name>Kwake</name>
+  <summary>Show or hide chosen applications with a global shortcut</summary>
+  <description>
+    <p>
+      Kwake is a KWin script that gives chosen applications a global shortcut.
+      Press it to raise and focus the application's window, and press it again
+      to minimise the window.
+    </p>
+    <p>
+      You add applications on a settings page in System Settings. Kwake does not
+      start applications that are not running.
+    </p>
+  </description>
+  <icon type="stock">preferences-system-windows</icon>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.zakius">
+    <name>zakius</name>
+  </developer>
+  <url type="homepage">https://github.com/zakius/kwake</url>
+  <url type="bugtracker">https://github.com/zakius/kwake/issues</url>
+</component>

@@ -3,6 +3,11 @@ set -euo pipefail
 
 id=kwake
 version=$(jq -r .KPlugin.Version script/metadata.json)
+metainfo=io.github.zakius.kwake.metainfo.xml
+
+# Packages are built when a release is tagged, so today is the release date.
+release="  <releases>\n    <release version=\"$version\" date=\"$(date -u +%F)\"/>\n  </releases>"
+sed "s|</component>|$release\n</component>|" "$metainfo" > "dist/$metainfo"
 
 yaml_list() { sed 's/^/      - "/; s/$/"/'; }
 
@@ -47,6 +52,8 @@ description: |-
 contents:
   - src: script/
     dst: /usr/share/kwin/scripts/$id
+  - src: dist/$metainfo
+    dst: /usr/share/metainfo/$metainfo
   - src: $plugin
     dst: /usr/lib/$cpu-linux-gnu/qt6/plugins/kwin/effects/configs/$id.so
     packager: deb
