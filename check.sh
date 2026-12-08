@@ -49,6 +49,12 @@ if awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{ *$/ { body = 1 } /^\}/ { body = 0 }
     echo "       The trap runs after the function returns, when its locals are gone (3dd694a)." >&2
     exit 1
 fi
+# Users download with curl and run no Python: gh needs a login, and Python is for tests only.
+user_facing=(README.md install.sh uninstall.sh plugin-dirs.sh ci/postinstall.sh ci/preremove.sh)
+if grep -nE '(^|[^[:alnum:]_./-])(gh|python3?)( |$)' "${user_facing[@]}" | grep -v 'tests/'; then
+    echo "error: the lines above make users run gh or Python. Download with curl; keep Python in tests/." >&2
+    exit 1
+fi
 bash tests/test_uninstall.sh
 bash tests/test_install.sh
 
