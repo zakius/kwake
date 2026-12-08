@@ -222,6 +222,10 @@ This needs `kwin_wayland`, `kdialog`, `qdbus6` (`qdbus-qt6` on Fedora),
 D-Bus session, so your desktop is not affected. It tests real shortcut
 activation, disable and re-enable, direct unload, and taskbar restore.
 
+Without a GPU, run it in a `debian:trixie` container with the packages that
+`.github/workflows/build.yml` installs. In a `fedora:45` container KWin exits
+with "Found no render device".
+
 With `KWAKE_KCM_BUILD` set to a build directory of `kcm/` (`cmake -S kcm -B
 kcm/build-test && cmake --build kcm/build-test`), it also saves a changed
 shortcut through the settings page while Kwake is disabled, and checks that
