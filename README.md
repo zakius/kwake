@@ -238,7 +238,7 @@ connected without a context object. The binaries from this build are the ones
 that ship. To run it locally:
 
 ```sh
-podman run --rm -v "$PWD":/src -w /src debian:trixie bash ci/build-plugin.sh
+docker run --rm -v "$PWD":/src -w /src debian:trixie sh -c 'bash ci/build-plugin.sh && chown -R "$(stat -c %u:%g .)" dist'
 ```
 
 ### Releases
