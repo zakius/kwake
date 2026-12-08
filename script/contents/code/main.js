@@ -15,6 +15,7 @@ let handlers = Object.create(null);
 let pending = Object.create(null);
 let dying = Object.create(null);
 let selected = Object.create(null);
+// Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
 let hidden = Object.create(null);
 let watched = new Map();
 
@@ -321,6 +322,8 @@ function start(host) {
 
     applyConfig();
     workspace.stackingOrder.forEach(watchWindow);
+    // KWin doesn't reload a script on reconfigure, but configChanged fires and readConfig then returns the saved
+    // values, so settings apply on save.
     options.configChanged.connect(applyConfig);
     workspace.windowAdded.connect(windowAdded);
     workspace.windowRemoved.connect(forgetWindow);
