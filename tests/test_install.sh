@@ -4,7 +4,7 @@ set -euo pipefail
 tmp=$(mktemp -d)
 trap '/bin/rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/plugins/kwin/effects/configs" "$tmp/source"
-cp -r install.sh script "$tmp/source/"
+cp -R install.sh script "$tmp/source/"
 echo "PLUGIN_ROOTS=(\"$tmp/plugins\")" >"$tmp/source/plugin-dirs.sh"
 touch "$tmp/plugin.so"
 

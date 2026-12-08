@@ -134,7 +134,7 @@ unload_leaves_windows_hidden() {
 echo "==> Installing KWin script to $SCRIPT_DIR"
 rm -rf "$SCRIPT_DIR"
 mkdir -p "$SCRIPT_DIR"
-cp -r "$SOURCE_DIR/script/." "$SCRIPT_DIR/"
+cp -R "$SOURCE_DIR/script/." "$SCRIPT_DIR/"
 
 echo "==> Enabling the script"
 kwriteconfig6 --file kwinrc --group Plugins --key "${PLUGIN_ID}Enabled" true
