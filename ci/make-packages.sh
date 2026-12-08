@@ -78,6 +78,7 @@ $(tr ',' '\n' < "${plugin%.so}.deb-depends" | sed 's/^ *//' | yaml_list)
     depends:
 $(rpm_depends "$plugin" | yaml_list)
 YAML
+    # No version in the names, so the README's releases/latest/download links keep working.
     nfpm package --config "$config" --packager deb --target "dist/$id-$arch.deb"
     nfpm package --config "$config" --packager rpm --target "dist/$id-$cpu.rpm"
     rm -f "$config"
