@@ -4,6 +4,9 @@ set -euo pipefail
 id=kwake
 version=$(jq -r .KPlugin.Version script/metadata.json)
 metainfo=io.github.zakius.kwake.metainfo.xml
+script=$(mktemp -d)
+trap 'rm -rf "$script"' EXIT
+./stage-script.sh script "$script/$id"
 
 # Packages are built when a release is tagged, so today is the release date.
 release="  <releases>\n    <release version=\"$version\" date=\"$(date -u +%F)\"/>\n  </releases>"
@@ -50,7 +53,7 @@ description: |-
   KWin script that raises or minimises chosen applications by global shortcut.
   Includes its settings page for System Settings.
 contents:
-  - src: script/
+  - src: $script/$id/
     dst: /usr/share/kwin/scripts/$id
   - src: dist/$metainfo
     dst: /usr/share/metainfo/$metainfo

@@ -36,8 +36,12 @@ in **System Settings → Window Management → KWin Scripts** and adds applicati
 with the settings icon next to Kwake.
 
 To update, install a newer package the same way. Running sessions switch to the
-new version at once. The package also replaces an earlier install from
-`kwake.run` and keeps its list of applications.
+new version at once. The exception is a session that ran Kwake 3.2.0 to 3.3.2:
+KWin can keep running that version until it restarts, so log out and back in
+once. A downgrade to one of those versions also needs a log out, and Kwake does
+nothing until then. If System Settings was open during the update, restart it
+before you open Kwake's settings. The package also replaces an earlier install
+from `kwake.run` and keeps its list of applications.
 
 ### Other distributions
 
@@ -66,9 +70,10 @@ sh kwake.run -- --online
 ```
 
 This downloads the latest release's installer, checks it against the release's
-`SHA256SUMS` and runs it. Options after `--` go to the installer. Options
-before it go to the `.run` wrapper. `sh kwake.run --info` shows the release of
-a file.
+`SHA256SUMS` and runs it. Running sessions switch to the new version at once,
+with the same exceptions as for the packages. Options after `--` go to the
+installer. Options before it go to the `.run` wrapper. `sh kwake.run --info`
+shows the release of a file.
 
 ## Uninstall
 
@@ -220,7 +225,8 @@ python3 tests/test_lifecycle.py
 This needs `kwin_wayland`, `kdialog`, `qdbus6` (`qdbus-qt6` on Fedora),
 `kwriteconfig6`, `dbus-run-session` and Python 3. It uses temporary configuration and a private
 D-Bus session, so your desktop is not affected. It tests real shortcut
-activation, disable and re-enable, direct unload, and taskbar restore.
+activation, disable and re-enable, direct unload, a reinstall over a running
+Kwake, and taskbar restore.
 
 Without a GPU, run it in a `debian:trixie` container with the packages that
 `.github/workflows/build.yml` installs. In a `fedora:45` container KWin exits

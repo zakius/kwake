@@ -1,6 +1,6 @@
 ---
 name: verify-shortcut-lifecycle
-description: Check every order of events in Kwake's global shortcut lifecycle (register, replace, remove, KCM save) with tests/shortcut_lifecycle.mjs. Use before you change shortcut handling in script/contents/code/main.js, the host functions in script/contents/ui/main.qml, or KwakeKCM::save() in kcm/src/kcm.cpp, and when a shortcut stops working, works twice or survives its row.
+description: Check every order of events in Kwake's global shortcut lifecycle (register, replace, remove, KCM save) with tests/shortcut_lifecycle.mjs. Use before you change shortcut handling in script/contents/code/main.js, the host functions in script/contents/ui/Kwake.qml, or KwakeKCM::save() in kcm/src/kcm.cpp, and when a shortcut stops working, works twice or survives its row.
 ---
 
 # Verify the shortcut lifecycle
@@ -22,7 +22,7 @@ It takes under a second. `check.sh`, and so CI, runs it.
 
 ## How it works
 
-The check loads the real `main.js` and the real `registerShortcut`, `destroyShortcut` and `callDBus` functions from `main.qml`, and runs them against a model of everything around them. Then it tries every order in which the actors can take their next step and checks the promise at each end state.
+The check loads the real `main.js` and the real `registerShortcut`, `destroyShortcut` and `callDBus` functions from `Kwake.qml`, and runs them against a model of everything around them. Then it tries every order in which the actors can take their next step and checks the promise at each end state.
 
 The model, and the code each part stands for:
 
@@ -53,7 +53,7 @@ A modeling error usually shows as a trace step the real system cannot take. Comp
 ## Coverage record
 
 - `script/contents/code/main.js`: `applyConfig`, `afterHandlerGone`, `start`, `stop`, `unregisterShortcut`.
-- `script/contents/ui/main.qml`: `registerShortcut`, `destroyShortcut`, `callDBus`.
+- `script/contents/ui/Kwake.qml`: `registerShortcut`, `destroyShortcut`, `callDBus`.
 - `kcm/src/kcm.cpp`: `KwakeKCM::save`.
 
 Not covered: window matching and toggling, the KDE shortcut editor changing a binding, the script being disabled or reloaded while a save runs, and kglobalaccel behavior beyond `register`, `setInactive`, `setForeignShortcutKeys`, `unregister` and `shortcutNames`. A real kglobalaccel applies the keys from `setForeignShortcutKeys`: `tests/test_lifecycle.py` saves with Kwake disabled, then saves with it running, and waits for each new binding. The real KWin run in `tests/test_lifecycle.py` covers what this model leaves out.

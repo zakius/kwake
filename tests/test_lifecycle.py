@@ -11,6 +11,10 @@ import time
 REPO = Path(__file__).resolve().parents[1]
 
 
+def stage(source, dest):
+    subprocess.run([str(REPO / 'stage-script.sh'), str(source), str(dest)], check=True)
+
+
 def run_session(root):
     qdbus = shutil.which('qdbus6') or shutil.which('qdbus-qt6') or shutil.which('qdbus') or '/usr/lib/qt6/bin/qdbus'
     processes = []
@@ -98,6 +102,24 @@ def run_session(root):
             late.wait(timeout=5)
             processes.remove(late)
             wait_for(lambda: len(inspect()) == 3)
+        # Reinstall changed code over the same path and reload it as the installers do. KWin keeps every file it
+        # has loaded, so this runs the new code only if main.qml and stage-script.sh give it new URLs.
+        enabled(True)
+        wait_for(lambda: any(w['hidden'] and 'Kwake managed' in w['caption'] for w in inspect()))
+        changed = root / 'changed-script'
+        shutil.copytree(REPO / 'script', changed)
+        with (changed / 'contents/code/main.js').open('a') as main_js:
+            main_js.write('\nconsole.warn("KWAKE_REINSTALLED");\n')
+        shutil.rmtree(root / 'data/kwin/scripts/kwake')
+        stage(changed, root / 'data/kwin/scripts/kwake')
+        bus('/Scripting', 'org.kde.kwin.Scripting.unloadScript', 'kwake')
+        wait_for(lambda: bus('/Scripting', 'org.kde.kwin.Scripting.isScriptLoaded', 'kwake') == 'false')
+        bus('/Scripting', 'org.kde.kwin.Scripting.start')
+        wait_for(lambda: 'KWAKE_REINSTALLED' in log_path.read_text())
+        inspect('for (const w of workspace.stackingOrder) if (w.caption === "Kwake managed") w.minimized = true;')
+        command(qdbus, 'org.kde.kglobalaccel', '/component/kwin', 'org.kde.kglobalaccel.Component.invokeShortcut', 'kwake_Managed')
+        wait_for(lambda: next(w['active'] and not w['minimized'] for w in inspect() if w['caption'] == 'Kwake managed'))
+        print('A reinstall at the same path runs the new code after a reload.')
         kcm_build = os.environ.get('KWAKE_KCM_BUILD')
         if kcm_build:
             kcm_build = Path(kcm_build).resolve()
@@ -126,8 +148,8 @@ def run_session(root):
         else:
             print('Skipped the settings page step: set KWAKE_KCM_BUILD to a kcm build directory.')
         output = log_path.read_text()
-        assert not any(error in output for error in ('TypeError:', 'ReferenceError:', 'Component failed to load')), output
-        print('KWin lifecycle passed: shortcuts, disable/re-enable, direct unload, and owned taskbar restoration.')
+        assert not any(error in output for error in ('TypeError:', 'ReferenceError:', 'Component failed to load', 'Kwake failed to load')), output
+        print('KWin lifecycle passed: shortcuts, disable/re-enable, direct unload, reinstall, and owned taskbar restoration.')
     finally:
         for process in reversed(processes):
             process.terminate()
@@ -148,7 +170,7 @@ else:
         root = Path(directory)
         for name in ('runtime', 'config', 'data', 'cache'):
             (root / name).mkdir(mode=0o700)
-        shutil.copytree(REPO / 'script', root / 'data/kwin/scripts/kwake')
+        stage(REPO / 'script', root / 'data/kwin/scripts/kwake')
         env = dict(os.environ, XDG_RUNTIME_DIR=str(root / 'runtime'), XDG_CONFIG_HOME=str(root / 'config'),
                    XDG_DATA_HOME=str(root / 'data'), XDG_CACHE_HOME=str(root / 'cache'),
                    QT_QPA_PLATFORM='offscreen', QT_NO_XDG_DESKTOP_PORTAL='1', QT_ACCESSIBILITY='0',

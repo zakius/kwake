@@ -41,4 +41,11 @@ getent passwd | while IFS=: read -r user _ uid _ _ home _; do
         i=$((i + 1))
     done
     kwin "$user" start >/dev/null || true
+    if kwin "$user" isScriptLoaded s "$id" | grep -q true; then
+        # KWin's QML engine keeps the code it has loaded until KWin restarts,
+        # and 3.2.0 to 3.3.2 load theirs from paths that this package reuses.
+        echo "Kwake: reloaded for $user. If that session ran Kwake 3.2.0 to 3.3.2, log out and back in to switch it to this version."
+    else
+        echo "Kwake: could not reload for $user. This version starts the next time $user logs in."
+    fi
 done
