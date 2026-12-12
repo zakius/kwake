@@ -38,8 +38,9 @@ with the settings icon next to Kwake.
 To update, install a newer package the same way. Running sessions switch to the
 new version at once. The exception is a session that ran Kwake 3.3.2 or older:
 KWin can keep running that version until it restarts, so log out and back in
-once. The package also replaces an earlier install from `kwake.run` and keeps
-its list of applications.
+once. If System Settings was open during the update, restart it before you open
+Kwake's settings. The package also replaces an earlier install from `kwake.run`
+and keeps its list of applications.
 
 ### Other distributions
 
