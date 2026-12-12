@@ -115,9 +115,14 @@ def run_session(root):
             wait_for(lambda: binding() == [meta_f12])
             print('Settings page: a shortcut saved while Kwake is disabled takes effect.')
             command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'),
-                    'Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
+                    'Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11\n'
+                    'Other | org.kde.kdialog | Kwake untouched | Meta+F8')
             wait_for(lambda: binding() == [meta_f9])
             print('Settings page: a shortcut saved while Kwake runs takes effect.')
+            wait_for(lambda: sum(w['hidden'] for w in inspect()) == 3)
+            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), '')
+            wait_for(lambda: [w['caption'] for w in inspect() if w['hidden']] == ['Kwake prehidden'])
+            print('Removing multiple rows restores every taskbar button Kwake hid.')
         else:
             print('Skipped the settings page step: set KWAKE_KCM_BUILD to a kcm build directory.')
         output = log_path.read_text()

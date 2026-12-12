@@ -260,6 +260,41 @@ workspace.activeWindow = appDialog;
 reload("Editor | editor | | Meta+3");
 assert.ok(appMain.skipTaskbar && !appDialog.skipTaskbar);
 
+scenario("A class change can select a window. A shortcut repairs its taskbar and workspace state.");
+const starting = win("launcher");
+workspace.stackingOrder.push(starting);
+windowAdded(starting);
+reload("Player | player | | Meta+P");
+starting.resourceClass = "Player";
+starting.windowClassChanged.emit();
+assert.ok(starting.skipTaskbar);
+starting.skipTaskbar = false;
+starting.desktops = ["desktop 2"];
+shortcuts.kwake_Player.callback();
+assert.strictEqual(workspace.activeWindow, starting);
+assert.ok(starting.skipTaskbar && !starting.desktops.length);
+
+scenario("A shortcut between deletion and the removal signal picks the next live match.");
+const successor = win("player");
+workspace.stackingOrder.push(successor);
+windowAdded(successor);
+assert.ok(!successor.skipTaskbar);
+starting.deleted = true;
+shortcuts.kwake_Player.callback();
+assert.strictEqual(workspace.activeWindow, successor);
+assert.ok(successor.skipTaskbar);
+windowRemoved(starting);
+workspace.stackingOrder = workspace.stackingOrder.filter(w => w !== starting);
+
+scenario("A missing target is retried even before KWin delivers the add signal.");
+reload("Late | late | | Meta+L");
+const late = win("late");
+workspace.stackingOrder.push(late);
+shortcuts.kwake_Late.callback();
+assert.strictEqual(workspace.activeWindow, late);
+assert.ok(late.skipTaskbar);
+windowAdded(late);
+
 scenario("Closing a window disconnects its listeners immediately, and stop() disconnects watched windows even if they are no longer in workspace.stackingOrder.");
 const orphanWin = win("orphan", "temp");
 workspace.stackingOrder.push(orphanWin);

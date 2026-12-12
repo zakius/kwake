@@ -10,24 +10,30 @@ let log;
 
 let stopped = false;
 let entries = Object.create(null);
+// Indexed loops over these rows avoid QV4's per-iteration allocations on shortcuts and window signals.
+let rows = [];
 let registered = Object.create(null);
 let handlers = Object.create(null);
 let pending = Object.create(null);
 let dying = Object.create(null);
-let selected = Object.create(null);
 // Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
-let hidden = Object.create(null);
+let hidden = new Set();
 let watched = new Map();
 
 function readEntries() {
     const byId = Object.create(null);
-    for (const entry of Entries.parseEntries(readConfig("Entries", "").toString()).entries) {
-        byId[entry.id] = Object.assign({}, entry, {
-            resourceClassLower: entry.resourceClass.toLowerCase(),
-            captionLower: entry.caption.toLowerCase(),
-        });
+    rows = Entries.parseEntries(readConfig("Entries", "").toString()).entries;
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        entry.resourceClassLower = entry.resourceClass.toLowerCase();
+        entry.captionLower = entry.caption.toLowerCase();
+        const old = entries[entry.id];
+        if (old && old.resourceClass === entry.resourceClass && old.caption === entry.caption) {
+            entry.window = old.window;
+        }
+        byId[entry.id] = entry;
     }
-    return byId;
+    entries = byId;
 }
 
 function unregisterShortcut(id) {
@@ -55,41 +61,30 @@ function isManageableWindow(win) {
     return Boolean(win && !win.deleted && (win.normalWindow || win.dialog));
 }
 
-function windowMatches(win, entry) {
-    if (!isManageableWindow(win)) return false;
-    if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
-    return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
-}
-
 function findWindow(entry, windows, claimed) {
-    const matches = windows.filter((win) => windowMatches(win, entry));
+    const matches = windows.filter((win) => {
+        if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
+        if (!win.normalWindow && !win.dialog) return false;
+        return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
+    });
     if (!matches.length) {
-        delete selected[entry.id];
-        return undefined;
+        entry.window = undefined;
+        return;
     }
     const normal = matches.filter((win) => win.normalWindow);
     const byType = normal.length ? normal : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
-    const unclaimed = claimed
-        ? preferred.filter((win) => !claimed.has(String(win.internalId)))
-        : preferred;
+    const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
-    const target = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
-    if (target) {
-        const id = String(target.internalId);
-        selected[entry.id] = id;
-        if (claimed) claimed.add(id);
-    } else {
-        delete selected[entry.id];
-    }
-    return target;
+    entry.window = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
+    claimed.add(entry.window);
 }
 
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
-    const onCaption = () => windowCaptionChanged(win);
-    const onClass = () => windowClassChanged(win);
+    const onCaption = () => checkUnmatched(win, true);
+    const onClass = () => checkUnmatched(win, false);
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
@@ -105,110 +100,85 @@ function unwatchWindow(win) {
 
 function forgetWindow(win) {
     unwatchWindow(win);
-    delete hidden[win.internalId];
+    hidden.delete(win);
     refreshTaskbarState(win);
 }
 
 function refreshTaskbarState(removed) {
-    if (stopped) return [];
+    if (stopped) return;
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
-    const windowsById = new Map();
-    const liveWindows = new Set();
-    for (const win of windows) {
-        windowsById.set(String(win.internalId), win);
-        liveWindows.add(win);
-    }
-
+    const liveWindows = new Set(windows);
     const claimed = new Set();
-    const resolved = new Map();
     const unmatched = [];
-    for (const id in entries) {
-        const retainedId = selected[id];
-        const retained = retainedId ? windowsById.get(retainedId) : undefined;
-        if (retained) {
-            resolved.set(id, retained);
-            claimed.add(retainedId);
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        const retained = entry.window;
+        if (retained && liveWindows.has(retained)) {
+            claimed.add(retained);
         } else {
-            unmatched.push(entries[id]);
+            unmatched.push(entry);
         }
     }
     unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
-    for (const entry of unmatched) {
-        const win = findWindow(entry, windows, claimed);
-        if (win) resolved.set(entry.id, win);
+    for (let i = 0; i < unmatched.length; ++i) {
+        findWindow(unmatched[i], windows, claimed);
     }
 
     const taskbarWindows = new Set();
-    const managed = [];
-    for (const id in entries) {
-        const win = resolved.get(id);
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        const win = entry.window;
         if (!win) continue;
-        // Empty lists mean all desktops / all activities in KWin.
-        if (win.desktops && win.desktops.length) win.desktops = [];
-        if (win.activities && win.activities.length) win.activities = [];
-        managed.push(win);
-        if (entries[id].shortcut) taskbarWindows.add(win);
+        keepOnAllWorkspaces(win);
+        if (entry.shortcut) taskbarWindows.add(win);
     }
 
-    for (const key in hidden) {
-        const win = hidden[key];
+    // Qt 6.8 skips the next Set element when the current one is deleted.
+    for (const win of Array.from(hidden)) {
         if (!taskbarWindows.has(win)) {
             if (liveWindows.has(win)) win.skipTaskbar = false;
-            delete hidden[key];
+            hidden.delete(win);
         }
     }
-    taskbarWindows.forEach((win) => {
-        if (!win.skipTaskbar) {
-            hidden[win.internalId] = win;
-            win.skipTaskbar = true;
-        }
-    });
-    return managed;
+    taskbarWindows.forEach(hideFromTaskbar);
 }
 
-function windowCaptionChanged(win) {
+function keepOnAllWorkspaces(win) {
+    // Empty lists mean all desktops / all activities in KWin.
+    const desktops = win.desktops;
+    if (desktops && desktops.length) win.desktops = [];
+    const activities = win.activities;
+    if (activities && activities.length) win.activities = [];
+}
+
+function hideFromTaskbar(win) {
+    if (!win.skipTaskbar) {
+        hidden.add(win);
+        win.skipTaskbar = true;
+    }
+}
+
+function checkUnmatched(win, captionChanged) {
     if (stopped || !isManageableWindow(win)) return;
-    let winClassLower = null;
-    let winCaptionLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
-        const entry = entries[id];
-        if (!entry.captionLower) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
+    let winClassLower;
+    let winCaptionLower;
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        if (entry.window || (captionChanged && !entry.captionLower)) continue;
+        if (winClassLower === undefined) winClassLower = win.resourceClass.toLowerCase();
         if (winClassLower !== entry.resourceClassLower) continue;
-        if (winCaptionLower === null) winCaptionLower = win.caption.toLowerCase();
-        if (winCaptionLower.includes(entry.captionLower)) {
-            refreshTaskbarState();
-            return;
+        if (captionChanged) {
+            if (winCaptionLower === undefined) winCaptionLower = win.caption.toLowerCase();
+            if (!winCaptionLower.includes(entry.captionLower)) continue;
         }
-    }
-}
-
-function windowClassChanged(win) {
-    if (stopped || !isManageableWindow(win)) return;
-    let winClassLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entries[id].resourceClassLower === winClassLower) {
-            refreshTaskbarState();
-            return;
-        }
+        refreshTaskbarState();
+        return;
     }
 }
 
 function windowAdded(win) {
-    if (stopped || !isManageableWindow(win)) return;
     watchWindow(win);
-    let winClassLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entries[id].resourceClassLower === winClassLower) {
-            refreshTaskbarState();
-            return;
-        }
-    }
+    checkUnmatched(win, false);
 }
 
 function toggleWindow(id) {
@@ -216,37 +186,43 @@ function toggleWindow(id) {
     const entry = entries[id];
     if (!entry) return;
 
-    const managed = refreshTaskbarState();
-    const target = managed.find((win) => String(win.internalId) === selected[id]);
+    // Add, remove, class and caption signals keep selections current. Retry
+    // missing targets and handle deletions pending their removal signal.
+    if (!entry.window) {
+        refreshTaskbarState();
+    } else {
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i];
+            const win = row.window;
+            if (!win) continue;
+            if (win.deleted) {
+                refreshTaskbarState();
+                break;
+            }
+            keepOnAllWorkspaces(win);
+            if (row.shortcut) hideFromTaskbar(win);
+        }
+    }
+    const target = entry.window;
     if (!target) return;
 
-    if (workspace.activeWindow === target) {
-        // Minimise other managed windows first so KWin gives focus to the most
-        // recently used window outside the list when target minimises.
-        managed.forEach((win) => {
-            if (win !== target) win.minimized = true;
-        });
-        target.minimized = true;
-    } else {
-        // Activate target before minimising other managed windows so KWin does
-        // not bounce focus through an unrelated background window in between.
+    // Activate before minimising others when switching. When hiding, minimise
+    // the focused window last so KWin returns focus outside the managed list.
+    const focused = workspace.activeWindow === target;
+    if (!focused) {
         target.minimized = false;
         workspace.activeWindow = target;
-        managed.forEach((win) => {
-            if (win !== target) win.minimized = true;
-        });
     }
+    for (let i = 0; i < rows.length; ++i) {
+        const win = rows[i].window;
+        if (win && win !== target) win.minimized = true;
+    }
+    if (focused) target.minimized = true;
 }
 
 function applyConfig() {
     if (stopped) return;
-    const updated = readEntries();
-    for (const id in selected) {
-        if (!updated[id] || updated[id].resourceClass !== entries[id].resourceClass || updated[id].caption !== entries[id].caption) {
-            delete selected[id];
-        }
-    }
-    entries = updated;
+    readEntries();
 
     for (const id in registered) {
         if (!entries[id]) {
@@ -261,8 +237,9 @@ function applyConfig() {
         }
     }
 
-    for (const id in entries) {
-        const entry = entries[id];
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        const id = entry.id;
         const shortcut = entry.shortcut;
         const label = `Toggle ${entry.name}`;
         const prev = registered[id];
@@ -283,7 +260,7 @@ function applyConfig() {
     }
 
     refreshTaskbarState();
-    log(`Kwake: ${Object.keys(entries).length} applications configured`);
+    log(`Kwake: ${rows.length} applications configured`);
 }
 
 function stop() {
@@ -296,17 +273,16 @@ function stop() {
     for (const win of Array.from(watched.keys())) {
         unwatchWindow(win);
     }
-    for (const key in hidden) {
-        const win = hidden[key];
+    for (const win of hidden) {
         if (win && !win.deleted) win.skipTaskbar = false;
     }
-    hidden = Object.create(null);
+    hidden = new Set();
     entries = Object.create(null);
+    rows = [];
     registered = Object.create(null);
     handlers = Object.create(null);
     pending = Object.create(null);
     dying = Object.create(null);
-    selected = Object.create(null);
 }
 
 function start(host) {
