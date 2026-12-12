@@ -113,10 +113,8 @@ function refreshTaskbarState(removed) {
     if (stopped) return [];
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
     const windowsById = new Map();
-    const liveWindows = new Set();
     for (const win of windows) {
         windowsById.set(String(win.internalId), win);
-        liveWindows.add(win);
     }
 
     const claimed = new Set();
@@ -153,7 +151,7 @@ function refreshTaskbarState(removed) {
     for (const key in hidden) {
         const win = hidden[key];
         if (!taskbarWindows.has(win)) {
-            if (liveWindows.has(win)) win.skipTaskbar = false;
+            if (windowsById.get(key) === win) win.skipTaskbar = false;
             delete hidden[key];
         }
     }
