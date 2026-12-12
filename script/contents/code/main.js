@@ -82,7 +82,6 @@ function findWindow(entry, windows, claimed) {
     } else {
         delete selected[entry.id];
     }
-    return target;
 }
 
 function watchWindow(win) {
@@ -113,12 +112,10 @@ function refreshTaskbarState(removed) {
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
     const liveWindows = new Set(windows);
     const claimed = new Set();
-    const resolved = new Map();
     const unmatched = [];
     for (const id in entries) {
         const retained = selected[id];
         if (retained && liveWindows.has(retained)) {
-            resolved.set(id, retained);
             claimed.add(retained);
         } else {
             unmatched.push(entries[id]);
@@ -126,14 +123,13 @@ function refreshTaskbarState(removed) {
     }
     unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
     for (const entry of unmatched) {
-        const win = findWindow(entry, windows, claimed);
-        if (win) resolved.set(entry.id, win);
+        findWindow(entry, windows, claimed);
     }
 
     const taskbarWindows = new Set();
     const managed = [];
     for (const id in entries) {
-        const win = resolved.get(id);
+        const win = selected[id];
         if (!win) continue;
         // Empty lists mean all desktops / all activities in KWin.
         if (win.desktops && win.desktops.length) win.desktops = [];
