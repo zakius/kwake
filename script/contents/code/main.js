@@ -110,7 +110,7 @@ function forgetWindow(win) {
 }
 
 function refreshTaskbarState(removed) {
-    if (stopped) return [];
+    if (stopped) return;
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
     const liveWindows = new Set(windows);
     const claimed = new Set();
@@ -129,14 +129,10 @@ function refreshTaskbarState(removed) {
     }
 
     const taskbarWindows = new Set();
-    const managed = [];
     for (const entry of rows) {
         const win = entry.window;
         if (!win) continue;
-        // Empty lists mean all desktops / all activities in KWin.
-        if (win.desktops && win.desktops.length) win.desktops = [];
-        if (win.activities && win.activities.length) win.activities = [];
-        managed.push(win);
+        keepOnAllWorkspaces(win);
         if (entry.shortcut) taskbarWindows.add(win);
     }
 
@@ -147,13 +143,20 @@ function refreshTaskbarState(removed) {
             hidden.delete(win);
         }
     }
-    taskbarWindows.forEach((win) => {
-        if (!win.skipTaskbar) {
-            hidden.add(win);
-            win.skipTaskbar = true;
-        }
-    });
-    return managed;
+    taskbarWindows.forEach(hideFromTaskbar);
+}
+
+function keepOnAllWorkspaces(win) {
+    // Empty lists mean all desktops / all activities in KWin.
+    if (win.desktops && win.desktops.length) win.desktops = [];
+    if (win.activities && win.activities.length) win.activities = [];
+}
+
+function hideFromTaskbar(win) {
+    if (!win.skipTaskbar) {
+        hidden.add(win);
+        win.skipTaskbar = true;
+    }
 }
 
 function windowCaptionChanged(win) {
@@ -205,7 +208,21 @@ function toggleWindow(id) {
     const entry = entries[id];
     if (!entry) return;
 
-    const managed = refreshTaskbarState();
+    // Add, remove, class and caption signals keep selections current. Retry
+    // missing targets and handle deletions pending their removal signal.
+    if (!entry.window || rows.some((row) => row.window && row.window.deleted)) {
+        refreshTaskbarState();
+    } else {
+        for (const row of rows) {
+            if (!row.window) continue;
+            keepOnAllWorkspaces(row.window);
+            if (row.shortcut) hideFromTaskbar(row.window);
+        }
+    }
+    const managed = [];
+    for (const row of rows) {
+        if (row.window) managed.push(row.window);
+    }
     const target = entry.window;
     if (!target) return;
 
