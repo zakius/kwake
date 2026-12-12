@@ -35,7 +35,7 @@ if grep -rnE --exclude=entries.mjs "split\((\"\||'\||u'\|')|A-Za-z0-9_-|u'a' && 
 fi
 
 echo "==> Shell scripts"
-shell_scripts=(install.sh uninstall.sh plugin-dirs.sh check.sh tests/*.sh ci/*.sh)
+shell_scripts=(install.sh uninstall.sh plugin-dirs.sh stage-script.sh check.sh tests/*.sh ci/*.sh)
 shellcheck "${shell_scripts[@]}"
 if grep -nE -- 'kwriteconfig6 .*--key +[^ ]+ +"\$' "${shell_scripts[@]}"; then
     echo "error: write a kwriteconfig6 value from a variable after --, as in --key Entries -- \"\$value\"." >&2
@@ -50,7 +50,7 @@ if awk '/^[A-Za-z_][A-Za-z0-9_]*\(\) *\{ *$/ { body = 1 } /^\}/ { body = 0 }
     exit 1
 fi
 # Users download with curl and run no Python: gh needs a login, and Python is for tests only.
-user_facing=(README.md install.sh uninstall.sh plugin-dirs.sh ci/postinstall.sh ci/preremove.sh)
+user_facing=(README.md install.sh uninstall.sh plugin-dirs.sh stage-script.sh ci/postinstall.sh ci/preremove.sh)
 if grep -nE '(^|[^[:alnum:]_./-])(gh|python3?)( |$)' "${user_facing[@]}" | grep -v 'tests/'; then
     echo "error: the lines above make users run gh or Python. Download with curl; keep Python in tests/." >&2
     exit 1

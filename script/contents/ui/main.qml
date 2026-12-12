@@ -1,60 +1,22 @@
 import QtQml
-import org.kde.kwin 3.0
-import "../code/entries.mjs" as Entries
-import "../code/main.js" as Logic
 
+// KWin loads this file from a fixed path, and its QML engine keeps every file
+// it has loaded, by URL, until KWin restarts. So a reinstalled Kwake would
+// keep running the old code. This file only creates Kwake.qml under a URL that
+// is new on every load, and stage-script.sh puts the JavaScript that Kwake.qml
+// imports in a directory named after its content.
+//
+// Keep this file's behaviour: a running KWin can keep an old copy of it until
+// it restarts, and that copy must load the new Kwake.qml.
 QtObject {
     id: root
 
-    readonly property var entries: Entries
-    readonly property var workspace: Workspace
-    readonly property var options: Options
-    property Component shortcutComponent: ShortcutHandler {}
-    property Component dbusComponent: DBusCall {}
+    property QtObject kwake
 
-    function readConfig(key, fallback) {
-        return KWin.readConfig(key, fallback)
+    Component.onCompleted: {
+        const component = Qt.createComponent(Qt.resolvedUrl("Kwake.qml") + "?" + Date.now())
+        kwake = component.createObject(root)
+        if (!kwake)
+            console.warn("Kwake failed to load:", component.errorString())
     }
-
-    function registerShortcut(id, label, sequence, callback) {
-        const handler = shortcutComponent.createObject(root, {
-            name: id, text: label, sequence: sequence
-        })
-        handler.activated.connect(callback)
-        return handler
-    }
-
-    function destroyShortcut(handler, onDestroyed) {
-        if (!handler) {
-            if (onDestroyed) onDestroyed()
-            return
-        }
-        // Component.destruction fires before QObject::~QObject() deletes child
-        // objects (ShortcutHandler's QAction). Deferring with Qt.callLater runs
-        // onDestroyed after ~QAction() has removed the action from KGlobalAccel
-        // and sent setInactive, so a replacement handler is never deactivated.
-        if (onDestroyed) {
-            handler.Component.destruction.connect(() => Qt.callLater(onDestroyed))
-        }
-        handler.destroy()
-    }
-
-    function callDBus(service, path, dbusInterface, method, ...args) {
-        const callback = typeof args[args.length - 1] === "function" ? args.pop() : null
-        const call = dbusComponent.createObject(root, {
-            service: service, path: path, dbusInterface: dbusInterface,
-            method: method, arguments: args
-        })
-        if (callback) call.finished.connect(values => callback(...values))
-        call.finished.connect(() => call.destroy())
-        call.failed.connect(() => call.destroy())
-        call.call()
-    }
-
-    function logMessage(message) {
-        console.log(message)
-    }
-
-    Component.onCompleted: Logic.start(root)
-    Component.onDestruction: Logic.stop()
 }

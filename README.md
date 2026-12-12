@@ -220,7 +220,8 @@ python3 tests/test_lifecycle.py
 This needs `kwin_wayland`, `kdialog`, `qdbus6` (`qdbus-qt6` on Fedora),
 `kwriteconfig6`, `dbus-run-session` and Python 3. It uses temporary configuration and a private
 D-Bus session, so your desktop is not affected. It tests real shortcut
-activation, disable and re-enable, direct unload, and taskbar restore.
+activation, disable and re-enable, direct unload, a reinstall over a running
+Kwake, and taskbar restore.
 
 Without a GPU, run it in a `debian:trixie` container with the packages that
 `.github/workflows/build.yml` installs. In a `fedora:45` container KWin exits

@@ -6,7 +6,10 @@ import { parseEntries } from "../script/contents/code/entries.mjs";
 const root = path.resolve(process.argv[2] ?? new URL("..", import.meta.url).pathname);
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const mainJs = read("script/contents/code/main.js");
-const mainQml = read("script/contents/ui/main.qml");
+// Older trees keep these functions in main.qml.
+const mainQml = fs.existsSync(path.join(root, "script/contents/ui/Kwake.qml"))
+    ? read("script/contents/ui/Kwake.qml")
+    : read("script/contents/ui/main.qml");
 const kcmCpp = read("kcm/src/kcm.cpp");
 const entriesPath = path.join(root, "script/contents/code/entries.mjs");
 const Entries = fs.existsSync(entriesPath) ? await import(entriesPath) : undefined;
@@ -30,7 +33,7 @@ function qmlFunction(name) {
         if (mainQml[i] === "{") depth++;
         if (mainQml[i] === "}" && --depth === 0) return mainQml.slice(start, i + 1);
     }
-    throw new Error(`unbalanced braces in main.qml ${name}()`);
+    throw new Error(`unbalanced braces in the QML host ${name}()`);
 }
 const hostSource = ["registerShortcut", "destroyShortcut", "callDBus"].map(qmlFunction).join("\n");
 
