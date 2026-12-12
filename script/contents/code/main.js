@@ -142,7 +142,8 @@ function refreshTaskbarState(removed) {
         if (entries[id].shortcut) taskbarWindows.add(win);
     }
 
-    for (const win of hidden) {
+    // Qt 6.8 skips the next Set element when the current one is deleted.
+    for (const win of Array.from(hidden)) {
         if (!taskbarWindows.has(win)) {
             if (liveWindows.has(win)) win.skipTaskbar = false;
             hidden.delete(win);
