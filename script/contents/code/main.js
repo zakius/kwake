@@ -212,13 +212,19 @@ function toggleWindow(id) {
 
     // Add, remove, class and caption signals keep selections current. Retry
     // missing targets and handle deletions pending their removal signal.
-    if (!entry.window || rows.some((row) => row.window && row.window.deleted)) {
+    if (!entry.window) {
         refreshTaskbarState();
     } else {
-        for (const row of rows) {
-            if (!row.window) continue;
-            keepOnAllWorkspaces(row.window);
-            if (row.shortcut) hideFromTaskbar(row.window);
+        for (let i = 0; i < rows.length; ++i) {
+            const row = rows[i];
+            const win = row.window;
+            if (!win) continue;
+            if (win.deleted) {
+                refreshTaskbarState();
+                break;
+            }
+            keepOnAllWorkspaces(win);
+            if (row.shortcut) hideFromTaskbar(win);
         }
     }
     const target = entry.window;
@@ -231,8 +237,8 @@ function toggleWindow(id) {
         target.minimized = false;
         workspace.activeWindow = target;
     }
-    for (const row of rows) {
-        const win = row.window;
+    for (let i = 0; i < rows.length; ++i) {
+        const win = rows[i].window;
         if (win && win !== target) win.minimized = true;
     }
     if (focused) target.minimized = true;
