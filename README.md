@@ -36,8 +36,10 @@ in **System Settings → Window Management → KWin Scripts** and adds applicati
 with the settings icon next to Kwake.
 
 To update, install a newer package the same way. Running sessions switch to the
-new version at once. The package also replaces an earlier install from
-`kwake.run` and keeps its list of applications.
+new version at once. The exception is a session that ran Kwake 3.3.2 or older:
+KWin can keep running that version until it restarts, so log out and back in
+once. The package also replaces an earlier install from `kwake.run` and keeps
+its list of applications.
 
 ### Other distributions
 
@@ -66,9 +68,10 @@ sh kwake.run -- --online
 ```
 
 This downloads the latest release's installer, checks it against the release's
-`SHA256SUMS` and runs it. Options after `--` go to the installer. Options
-before it go to the `.run` wrapper. `sh kwake.run --info` shows the release of
-a file.
+`SHA256SUMS` and runs it. As with the packages, running sessions switch to the
+new version at once, except from Kwake 3.3.2 or older. Options after `--` go to
+the installer. Options before it go to the `.run` wrapper. `sh kwake.run
+--info` shows the release of a file.
 
 ## Uninstall
 
