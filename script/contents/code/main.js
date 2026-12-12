@@ -55,14 +55,12 @@ function isManageableWindow(win) {
     return Boolean(win && !win.deleted && (win.normalWindow || win.dialog));
 }
 
-function windowMatches(win, entry) {
-    if (!isManageableWindow(win)) return false;
-    if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
-    return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
-}
-
 function findWindow(entry, windows, claimed) {
-    const matches = windows.filter((win) => windowMatches(win, entry));
+    const matches = windows.filter((win) => {
+        if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
+        if (!win.normalWindow && !win.dialog) return false;
+        return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
+    });
     if (!matches.length) {
         delete selected[entry.id];
         return undefined;
