@@ -16,7 +16,7 @@ let pending = Object.create(null);
 let dying = Object.create(null);
 let selected = Object.create(null);
 // Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
-let hidden = Object.create(null);
+let hidden = new Set();
 let watched = new Map();
 
 function readEntries() {
@@ -72,14 +72,13 @@ function findWindow(entry, windows, claimed) {
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
     const unclaimed = claimed
-        ? preferred.filter((win) => !claimed.has(String(win.internalId)))
+        ? preferred.filter((win) => !claimed.has(win))
         : preferred;
     const pool = unclaimed.length ? unclaimed : preferred;
     const target = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
     if (target) {
-        const id = String(target.internalId);
-        selected[entry.id] = id;
-        if (claimed) claimed.add(id);
+        selected[entry.id] = target;
+        if (claimed) claimed.add(target);
     } else {
         delete selected[entry.id];
     }
@@ -105,27 +104,22 @@ function unwatchWindow(win) {
 
 function forgetWindow(win) {
     unwatchWindow(win);
-    delete hidden[win.internalId];
+    hidden.delete(win);
     refreshTaskbarState(win);
 }
 
 function refreshTaskbarState(removed) {
     if (stopped) return [];
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
-    const windowsById = new Map();
-    for (const win of windows) {
-        windowsById.set(String(win.internalId), win);
-    }
-
+    const liveWindows = new Set(windows);
     const claimed = new Set();
     const resolved = new Map();
     const unmatched = [];
     for (const id in entries) {
-        const retainedId = selected[id];
-        const retained = retainedId ? windowsById.get(retainedId) : undefined;
-        if (retained) {
+        const retained = selected[id];
+        if (retained && liveWindows.has(retained)) {
             resolved.set(id, retained);
-            claimed.add(retainedId);
+            claimed.add(retained);
         } else {
             unmatched.push(entries[id]);
         }
@@ -148,16 +142,15 @@ function refreshTaskbarState(removed) {
         if (entries[id].shortcut) taskbarWindows.add(win);
     }
 
-    for (const key in hidden) {
-        const win = hidden[key];
+    for (const win of hidden) {
         if (!taskbarWindows.has(win)) {
-            if (windowsById.get(key) === win) win.skipTaskbar = false;
-            delete hidden[key];
+            if (liveWindows.has(win)) win.skipTaskbar = false;
+            hidden.delete(win);
         }
     }
     taskbarWindows.forEach((win) => {
         if (!win.skipTaskbar) {
-            hidden[win.internalId] = win;
+            hidden.add(win);
             win.skipTaskbar = true;
         }
     });
@@ -215,7 +208,7 @@ function toggleWindow(id) {
     if (!entry) return;
 
     const managed = refreshTaskbarState();
-    const target = managed.find((win) => String(win.internalId) === selected[id]);
+    const target = selected[id];
     if (!target) return;
 
     if (workspace.activeWindow === target) {
@@ -294,11 +287,10 @@ function stop() {
     for (const win of Array.from(watched.keys())) {
         unwatchWindow(win);
     }
-    for (const key in hidden) {
-        const win = hidden[key];
+    for (const win of hidden) {
         if (win && !win.deleted) win.skipTaskbar = false;
     }
-    hidden = Object.create(null);
+    hidden = new Set();
     entries = Object.create(null);
     registered = Object.create(null);
     handlers = Object.create(null);
