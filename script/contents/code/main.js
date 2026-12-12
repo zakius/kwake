@@ -148,8 +148,10 @@ function refreshTaskbarState(removed) {
 
 function keepOnAllWorkspaces(win) {
     // Empty lists mean all desktops / all activities in KWin.
-    if (win.desktops && win.desktops.length) win.desktops = [];
-    if (win.activities && win.activities.length) win.activities = [];
+    const desktops = win.desktops;
+    if (desktops && desktops.length) win.desktops = [];
+    const activities = win.activities;
+    if (activities && activities.length) win.activities = [];
 }
 
 function hideFromTaskbar(win) {
