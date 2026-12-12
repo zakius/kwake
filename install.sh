@@ -146,6 +146,7 @@ rm -rf "$SCRIPT_DIR"
 echo "==> Enabling the script"
 kwriteconfig6 --file kwinrc --group Plugins --key "${PLUGIN_ID}Enabled" true
 
+running=false
 if [[ -n "$qdbus_cmd" ]]; then
     if unload_leaves_windows_hidden && [[ $("$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_ID" 2>/dev/null || true) == true ]]; then
         saved_entries=$(kreadconfig6 --file kwinrc --group Script-kwake --key Entries)
@@ -166,6 +167,7 @@ if [[ -n "$qdbus_cmd" ]]; then
     done
     # start re-reads kwinrc and loads every enabled script that is not loaded.
     "$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.start >/dev/null 2>&1 || true
+    running=$("$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_ID" 2>/dev/null || true)
 fi
 
 cat <<DONE
@@ -176,7 +178,13 @@ next to Kwake. Restart System Settings first if it is open.
 
 Nothing is configured out of the box, so no shortcuts are registered yet.
 DONE
-if [[ $stays_loaded -eq 1 ]]; then
+if [[ $running != true ]]; then
+    cat <<NOTE
+
+This install could not reach KWin, so the new version starts the next time you
+log in to Plasma.
+NOTE
+elif [[ $stays_loaded -eq 1 ]]; then
     cat <<NOTE
 
 Log out and back in to switch this session to the new version: KWin can keep

@@ -27,7 +27,7 @@ cat >"$tmp/bin/qdbus6" <<'MOCK'
 case "$*" in
     *isScriptLoaded*) cat "$MOCK_ROOT/loaded" ;;
     *unloadScript*) echo false >"$MOCK_ROOT/loaded" ;;
-    *Scripting.start*) echo true >"$MOCK_ROOT/loaded" ;;
+    *Scripting.start*) [[ -n ${MOCK_START_FAILS:-} ]] || echo true >"$MOCK_ROOT/loaded" ;;
 esac
 MOCK
 printf '#!/bin/sh\nexit 0\n' >"$tmp/bin/sleep"
@@ -69,3 +69,9 @@ echo true >"$tmp/loaded"
 [[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") != *"Log out and back in"* ]]
 old_copy code js 3.1.0
 [[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") != *"Log out and back in"* ]]
+
+# When KWin does not load Kwake again, install.sh says when the new version starts.
+echo true >"$tmp/loaded"
+[[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") != *"could not reach KWin"* ]]
+echo true >"$tmp/loaded"
+[[ $(MOCK_START_FAILS=1 "$tmp/source/install.sh" --plugin "$tmp/plugin.so") == *"could not reach KWin"* ]]
