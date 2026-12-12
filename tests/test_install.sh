@@ -53,12 +53,19 @@ test -z "$(install_over 3.2.0)"
 test "$(install_over 3.1.0)" = "''
 -Term\\ \\|\\ ghostty\\ \\|\\ \\|\\ Meta+T"
 
-# KWin can keep running a copy without Kwake.qml (3.3.2 and older) after a
-# reinstall, so install.sh tells the user to log out. Later copies switch at once.
-rm -rf "$tmp/data/kwin/scripts/kwake"
-mkdir -p "$tmp/data/kwin/scripts/kwake"
-printf '{"KPlugin": {"Version": "3.3.2"}}\n' >"$tmp/data/kwin/scripts/kwake/metadata.json"
-echo true >"$tmp/loaded"
+# KWin can keep running a copy with main.qml but no Kwake.qml (3.2.0 to 3.3.2)
+# after a reinstall, so install.sh tells the user to log out. Copies from 3.1.0
+# and older run in their own engine, and later copies switch at once.
+old_copy() {
+    rm -rf "$tmp/data/kwin/scripts/kwake"
+    mkdir -p "$tmp/data/kwin/scripts/kwake/contents/$1"
+    touch "$tmp/data/kwin/scripts/kwake/contents/$1/main.$2"
+    printf '{"KPlugin": {"Version": "%s"}}\n' "$3" >"$tmp/data/kwin/scripts/kwake/metadata.json"
+    echo true >"$tmp/loaded"
+}
+old_copy ui qml 3.3.2
 [[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") == *"Log out and back in"* ]]
 echo true >"$tmp/loaded"
+[[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") != *"Log out and back in"* ]]
+old_copy code js 3.1.0
 [[ $("$tmp/source/install.sh" --plugin "$tmp/plugin.so") != *"Log out and back in"* ]]

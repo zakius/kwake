@@ -131,10 +131,11 @@ unload_leaves_windows_hidden() {
     [[ -n "$installed_version" && $(printf '%s\n' "$installed_version" 3.2.0 | sort -V | head -n 1) != 3.2.0 ]]
 }
 
-# KWin keeps the code it has loaded until it restarts. A copy without Kwake.qml
-# (3.3.2 and older) loads its code from paths that this install reuses.
+# KWin's QML engine keeps the code it has loaded until KWin restarts. A copy
+# with main.qml but no Kwake.qml (3.2.0 to 3.3.2) loads its code from paths
+# that this install reuses. Older copies run in their own engine.
 stays_loaded=0
-if [[ -n "$installed_version" && ! -f "$SCRIPT_DIR/contents/ui/Kwake.qml" ]]; then
+if [[ -f "$SCRIPT_DIR/contents/ui/main.qml" && ! -f "$SCRIPT_DIR/contents/ui/Kwake.qml" ]]; then
     stays_loaded=1
 fi
 
@@ -145,10 +146,8 @@ rm -rf "$SCRIPT_DIR"
 echo "==> Enabling the script"
 kwriteconfig6 --file kwinrc --group Plugins --key "${PLUGIN_ID}Enabled" true
 
-loaded=""
 if [[ -n "$qdbus_cmd" ]]; then
-    loaded=$("$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_ID" 2>/dev/null || true)
-    if unload_leaves_windows_hidden && [[ $loaded == true ]]; then
+    if unload_leaves_windows_hidden && [[ $("$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.isScriptLoaded "$PLUGIN_ID" 2>/dev/null || true) == true ]]; then
         saved_entries=$(kreadconfig6 --file kwinrc --group Script-kwake --key Entries)
         restore_entries() { kwriteconfig6 --file kwinrc --group Script-kwake --key Entries -- "$saved_entries"; }
         trap restore_entries EXIT
@@ -177,7 +176,7 @@ next to Kwake. Restart System Settings first if it is open.
 
 Nothing is configured out of the box, so no shortcuts are registered yet.
 DONE
-if [[ $loaded == true && $stays_loaded -eq 1 ]]; then
+if [[ $stays_loaded -eq 1 ]]; then
     cat <<NOTE
 
 Log out and back in to switch this session to the new version: KWin can keep
