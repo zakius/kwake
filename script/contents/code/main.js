@@ -10,22 +10,26 @@ let log;
 
 let stopped = false;
 let entries = Object.create(null);
+let rows = [];
 let registered = Object.create(null);
 let handlers = Object.create(null);
 let pending = Object.create(null);
 let dying = Object.create(null);
-let selected = Object.create(null);
 // Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
 let hidden = new Set();
 let watched = new Map();
 
 function readEntries() {
     const byId = Object.create(null);
-    for (const entry of Entries.parseEntries(readConfig("Entries", "").toString()).entries) {
-        byId[entry.id] = Object.assign({}, entry, {
-            resourceClassLower: entry.resourceClass.toLowerCase(),
-            captionLower: entry.caption.toLowerCase(),
-        });
+    rows = Entries.parseEntries(readConfig("Entries", "").toString()).entries;
+    for (const entry of rows) {
+        entry.resourceClassLower = entry.resourceClass.toLowerCase();
+        entry.captionLower = entry.caption.toLowerCase();
+        const old = entries[entry.id];
+        if (old && old.resourceClass === entry.resourceClass && old.caption === entry.caption) {
+            entry.window = old.window;
+        }
+        byId[entry.id] = entry;
     }
     return byId;
 }
@@ -62,7 +66,7 @@ function findWindow(entry, windows, claimed) {
         return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
     });
     if (!matches.length) {
-        delete selected[entry.id];
+        entry.window = undefined;
         return undefined;
     }
     const normal = matches.filter((win) => win.normalWindow);
@@ -75,10 +79,10 @@ function findWindow(entry, windows, claimed) {
     const pool = unclaimed.length ? unclaimed : preferred;
     const target = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
     if (target) {
-        selected[entry.id] = target;
+        entry.window = target;
         if (claimed) claimed.add(target);
     } else {
-        delete selected[entry.id];
+        entry.window = undefined;
     }
 }
 
@@ -111,12 +115,12 @@ function refreshTaskbarState(removed) {
     const liveWindows = new Set(windows);
     const claimed = new Set();
     const unmatched = [];
-    for (const id in entries) {
-        const retained = selected[id];
+    for (const entry of rows) {
+        const retained = entry.window;
         if (retained && liveWindows.has(retained)) {
             claimed.add(retained);
         } else {
-            unmatched.push(entries[id]);
+            unmatched.push(entry);
         }
     }
     unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
@@ -126,14 +130,14 @@ function refreshTaskbarState(removed) {
 
     const taskbarWindows = new Set();
     const managed = [];
-    for (const id in entries) {
-        const win = selected[id];
+    for (const entry of rows) {
+        const win = entry.window;
         if (!win) continue;
         // Empty lists mean all desktops / all activities in KWin.
         if (win.desktops && win.desktops.length) win.desktops = [];
         if (win.activities && win.activities.length) win.activities = [];
         managed.push(win);
-        if (entries[id].shortcut) taskbarWindows.add(win);
+        if (entry.shortcut) taskbarWindows.add(win);
     }
 
     // Qt 6.8 skips the next Set element when the current one is deleted.
@@ -156,9 +160,8 @@ function windowCaptionChanged(win) {
     if (stopped || !isManageableWindow(win)) return;
     let winClassLower = null;
     let winCaptionLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
-        const entry = entries[id];
+    for (const entry of rows) {
+        if (entry.window) continue;
         if (!entry.captionLower) continue;
         if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
         if (winClassLower !== entry.resourceClassLower) continue;
@@ -173,10 +176,10 @@ function windowCaptionChanged(win) {
 function windowClassChanged(win) {
     if (stopped || !isManageableWindow(win)) return;
     let winClassLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
+    for (const entry of rows) {
+        if (entry.window) continue;
         if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entries[id].resourceClassLower === winClassLower) {
+        if (entry.resourceClassLower === winClassLower) {
             refreshTaskbarState();
             return;
         }
@@ -187,10 +190,10 @@ function windowAdded(win) {
     if (stopped || !isManageableWindow(win)) return;
     watchWindow(win);
     let winClassLower = null;
-    for (const id in entries) {
-        if (selected[id]) continue;
+    for (const entry of rows) {
+        if (entry.window) continue;
         if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entries[id].resourceClassLower === winClassLower) {
+        if (entry.resourceClassLower === winClassLower) {
             refreshTaskbarState();
             return;
         }
@@ -203,7 +206,7 @@ function toggleWindow(id) {
     if (!entry) return;
 
     const managed = refreshTaskbarState();
-    const target = selected[id];
+    const target = entry.window;
     if (!target) return;
 
     if (workspace.activeWindow === target) {
@@ -226,13 +229,7 @@ function toggleWindow(id) {
 
 function applyConfig() {
     if (stopped) return;
-    const updated = readEntries();
-    for (const id in selected) {
-        if (!updated[id] || updated[id].resourceClass !== entries[id].resourceClass || updated[id].caption !== entries[id].caption) {
-            delete selected[id];
-        }
-    }
-    entries = updated;
+    entries = readEntries();
 
     for (const id in registered) {
         if (!entries[id]) {
@@ -247,8 +244,8 @@ function applyConfig() {
         }
     }
 
-    for (const id in entries) {
-        const entry = entries[id];
+    for (const entry of rows) {
+        const id = entry.id;
         const shortcut = entry.shortcut;
         const label = `Toggle ${entry.name}`;
         const prev = registered[id];
@@ -269,7 +266,7 @@ function applyConfig() {
     }
 
     refreshTaskbarState();
-    log(`Kwake: ${Object.keys(entries).length} applications configured`);
+    log(`Kwake: ${rows.length} applications configured`);
 }
 
 function stop() {
@@ -287,11 +284,11 @@ function stop() {
     }
     hidden = new Set();
     entries = Object.create(null);
+    rows = [];
     registered = Object.create(null);
     handlers = Object.create(null);
     pending = Object.create(null);
     dying = Object.create(null);
-    selected = Object.create(null);
 }
 
 function start(host) {
