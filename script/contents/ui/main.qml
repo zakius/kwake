@@ -1,8 +1,8 @@
 import QtQml
 
-// KWin loads this file from a fixed path, and its QML engine keeps every file
-// it has loaded, by URL, until KWin restarts. So a reinstalled Kwake would
-// keep running the old code. This file only creates Kwake.qml under a URL that
+// KWin loads this file from a fixed path, and its QML engine keeps every
+// JavaScript file it has loaded, and usually the QML files, by URL until KWin
+// restarts. So a reinstalled Kwake would keep running the old code. This file only creates Kwake.qml under a URL that
 // is new on every load, and stage-script.sh puts the JavaScript that Kwake.qml
 // imports in a directory named after its content.
 //
