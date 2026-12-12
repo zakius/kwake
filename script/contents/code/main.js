@@ -219,29 +219,21 @@ function toggleWindow(id) {
             if (row.shortcut) hideFromTaskbar(row.window);
         }
     }
-    const managed = [];
-    for (const row of rows) {
-        if (row.window) managed.push(row.window);
-    }
     const target = entry.window;
     if (!target) return;
 
-    if (workspace.activeWindow === target) {
-        // Minimise other managed windows first so KWin gives focus to the most
-        // recently used window outside the list when target minimises.
-        managed.forEach((win) => {
-            if (win !== target) win.minimized = true;
-        });
-        target.minimized = true;
-    } else {
-        // Activate target before minimising other managed windows so KWin does
-        // not bounce focus through an unrelated background window in between.
+    // Activate before minimising others when switching. When hiding, minimise
+    // the focused window last so KWin returns focus outside the managed list.
+    const focused = workspace.activeWindow === target;
+    if (!focused) {
         target.minimized = false;
         workspace.activeWindow = target;
-        managed.forEach((win) => {
-            if (win !== target) win.minimized = true;
-        });
     }
+    for (const row of rows) {
+        const win = row.window;
+        if (win && win !== target) win.minimized = true;
+    }
+    if (focused) target.minimized = true;
 }
 
 function applyConfig() {
