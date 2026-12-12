@@ -10,6 +10,7 @@ let log;
 
 let stopped = false;
 let entries = Object.create(null);
+// Indexed loops over these rows avoid QV4's per-iteration allocations on shortcuts and window signals.
 let rows = [];
 let registered = Object.create(null);
 let handlers = Object.create(null);
@@ -22,7 +23,8 @@ let watched = new Map();
 function readEntries() {
     const byId = Object.create(null);
     rows = Entries.parseEntries(readConfig("Entries", "").toString()).entries;
-    for (const entry of rows) {
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
         entry.resourceClassLower = entry.resourceClass.toLowerCase();
         entry.captionLower = entry.caption.toLowerCase();
         const old = entries[entry.id];
@@ -31,7 +33,7 @@ function readEntries() {
         }
         byId[entry.id] = entry;
     }
-    return byId;
+    entries = byId;
 }
 
 function unregisterShortcut(id) {
@@ -67,29 +69,22 @@ function findWindow(entry, windows, claimed) {
     });
     if (!matches.length) {
         entry.window = undefined;
-        return undefined;
+        return;
     }
     const normal = matches.filter((win) => win.normalWindow);
     const byType = normal.length ? normal : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
-    const unclaimed = claimed
-        ? preferred.filter((win) => !claimed.has(win))
-        : preferred;
+    const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
-    const target = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
-    if (target) {
-        entry.window = target;
-        if (claimed) claimed.add(target);
-    } else {
-        entry.window = undefined;
-    }
+    entry.window = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
+    claimed.add(entry.window);
 }
 
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
-    const onCaption = () => windowCaptionChanged(win);
-    const onClass = () => windowClassChanged(win);
+    const onCaption = () => checkUnmatched(win, true);
+    const onClass = () => checkUnmatched(win, false);
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
@@ -115,7 +110,8 @@ function refreshTaskbarState(removed) {
     const liveWindows = new Set(windows);
     const claimed = new Set();
     const unmatched = [];
-    for (const entry of rows) {
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
         const retained = entry.window;
         if (retained && liveWindows.has(retained)) {
             claimed.add(retained);
@@ -124,12 +120,13 @@ function refreshTaskbarState(removed) {
         }
     }
     unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
-    for (const entry of unmatched) {
-        findWindow(entry, windows, claimed);
+    for (let i = 0; i < unmatched.length; ++i) {
+        findWindow(unmatched[i], windows, claimed);
     }
 
     const taskbarWindows = new Set();
-    for (const entry of rows) {
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
         const win = entry.window;
         if (!win) continue;
         keepOnAllWorkspaces(win);
@@ -161,48 +158,27 @@ function hideFromTaskbar(win) {
     }
 }
 
-function windowCaptionChanged(win) {
+function checkUnmatched(win, captionChanged) {
     if (stopped || !isManageableWindow(win)) return;
-    let winClassLower = null;
-    let winCaptionLower = null;
-    for (const entry of rows) {
-        if (entry.window) continue;
-        if (!entry.captionLower) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
+    let winClassLower;
+    let winCaptionLower;
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        if (entry.window || (captionChanged && !entry.captionLower)) continue;
+        if (winClassLower === undefined) winClassLower = win.resourceClass.toLowerCase();
         if (winClassLower !== entry.resourceClassLower) continue;
-        if (winCaptionLower === null) winCaptionLower = win.caption.toLowerCase();
-        if (winCaptionLower.includes(entry.captionLower)) {
-            refreshTaskbarState();
-            return;
+        if (captionChanged) {
+            if (winCaptionLower === undefined) winCaptionLower = win.caption.toLowerCase();
+            if (!winCaptionLower.includes(entry.captionLower)) continue;
         }
-    }
-}
-
-function windowClassChanged(win) {
-    if (stopped || !isManageableWindow(win)) return;
-    let winClassLower = null;
-    for (const entry of rows) {
-        if (entry.window) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entry.resourceClassLower === winClassLower) {
-            refreshTaskbarState();
-            return;
-        }
+        refreshTaskbarState();
+        return;
     }
 }
 
 function windowAdded(win) {
-    if (stopped || !isManageableWindow(win)) return;
     watchWindow(win);
-    let winClassLower = null;
-    for (const entry of rows) {
-        if (entry.window) continue;
-        if (winClassLower === null) winClassLower = win.resourceClass.toLowerCase();
-        if (entry.resourceClassLower === winClassLower) {
-            refreshTaskbarState();
-            return;
-        }
-    }
+    checkUnmatched(win, false);
 }
 
 function toggleWindow(id) {
@@ -246,7 +222,7 @@ function toggleWindow(id) {
 
 function applyConfig() {
     if (stopped) return;
-    entries = readEntries();
+    readEntries();
 
     for (const id in registered) {
         if (!entries[id]) {
@@ -261,7 +237,8 @@ function applyConfig() {
         }
     }
 
-    for (const entry of rows) {
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
         const id = entry.id;
         const shortcut = entry.shortcut;
         const label = `Toggle ${entry.name}`;
