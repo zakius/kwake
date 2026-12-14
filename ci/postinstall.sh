@@ -12,15 +12,29 @@ kwin() {
 
 getent passwd | while IFS=: read -r user _ uid _ _ home _; do
     [ "$uid" -ge 1000 ] 2>/dev/null || continue
-    user_script="$home/.local/share/kwin/scripts/$id"
-    old_version=""
-    if [ -f "$user_script/metadata.json" ]; then
-        old_version=$(sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p' "$user_script/metadata.json" 2>/dev/null || true)
+    # install.sh used ${XDG_DATA_HOME:-~/.local/share}. Root cannot see the
+    # user's environment, but KWin inherits it from their systemd manager. With
+    # no manager running, only the default is known; asking would start one.
+    # The JSON form has no shell quoting; a value with an escape other than
+    # \" or \\ does not match and falls back to the default.
+    data_home=""
+    if [ -S "/run/user/$uid/bus" ]; then
+        data_home=$(busctl --user -M "$user@.host" --json=short get-property org.freedesktop.systemd1 \
+            /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager Environment 2>/dev/null \
+            | sed -n 's/.*[[,]"XDG_DATA_HOME=\(\([^"\\]\|\\["\\]\)*\)".*/\1/p' \
+            | sed 's/\\\(["\\]\)/\1/g' || true)
     fi
+    case "$data_home" in /*) ;; *) data_home="" ;; esac
+    # KWin loads only the copy in the data home it was given, so the version
+    # comes from there. Read as the user, under a time limit: a FIFO or a
+    # device in their home must not block the package manager.
+    old_version=$(runuser -u "$user" -- timeout 5 sed -n 's/.*"Version": *"\([^"]*\)".*/\1/p' \
+        "${data_home:-$home/.local/share}/kwin/scripts/$id/metadata.json" 2>/dev/null || true)
     # As the owner, so a symlink in their home cannot point root's rm elsewhere.
-    if [ -e "$user_script" ] || [ -L "$user_script" ]; then
-        runuser -u "$user" -- rm -rf "$user_script" || true
-    fi
+    for data_dir in "$data_home" "$home/.local/share"; do
+        [ -n "$data_dir" ] || continue
+        runuser -u "$user" -- rm -rf -- "$data_dir/kwin/scripts/$id" || true
+    done
     [ -S "/run/user/$uid/bus" ] || continue
     kwin "$user" isScriptLoaded s "$id" | grep -q true || continue
     if [ -n "$old_version" ] \

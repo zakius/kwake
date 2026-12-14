@@ -41,7 +41,9 @@ KWin can keep running that version until it restarts, so log out and back in
 once. A downgrade to one of those versions also needs a log out, and Kwake does
 nothing until then. If System Settings was open during the update, restart it
 before you open Kwake's settings. The package also replaces an earlier install
-from `kwake.run` and keeps its list of applications.
+from `kwake.run` and keeps its list of applications. The package cannot see
+`XDG_DATA_HOME` for a user who is logged out during the install. If that user
+sets it, they remove `$XDG_DATA_HOME/kwin/scripts/kwake` themselves.
 
 ### Other distributions
 
