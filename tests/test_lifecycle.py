@@ -45,7 +45,7 @@ def run_session(root):
         name = f'inspect-{counter}'
         marker = f'KWAKE_STATE_{counter} '
         script = root / f'{name}.js'
-        script.write_text(setup + '\nprint(' + json.dumps(marker) + '+ JSON.stringify(workspace.stackingOrder.map(w => ({caption:w.caption, hidden:w.skipTaskbar, minimized:w.minimized, active:w === workspace.activeWindow}))));')
+        script.write_text(setup + '\nprint(' + json.dumps(marker) + '+ JSON.stringify(workspace.stackingOrder.map(w => ({caption:w.caption, hidden:w.skipTaskbar, minimized:w.minimized, active:w === workspace.activeWindow, desktops:w.desktops.map(d => d.x11DesktopNumber)}))));')
         script_id = bus('/Scripting', 'org.kde.kwin.Scripting.loadScript', str(script), name)
         bus('/Scripting/Script' + script_id, 'org.kde.kwin.Script.run')
         wait_for(lambda: marker in log_path.read_text())
@@ -62,17 +62,21 @@ def run_session(root):
         command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Plugins', '--key', 'kwakeEnabled', 'false')
         command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries',
                 'Managed | org.kde.kdialog | Kwake managed | Meta+F10\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
+        command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Desktops', '--key', 'Number', '2')
         processes.append(subprocess.Popen(['kwin_wayland', '--virtual', '--no-lockscreen', '--no-kactivities', '--socket', 'kwake-test'], stdout=log, stderr=log))
         wait_for(lambda: subprocess.run([qdbus, 'org.kde.KWin', '/Scripting'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0)
         for title in ('Kwake managed', 'Kwake untouched', 'Kwake prehidden'):
             processes.append(subprocess.Popen(['kdialog', '--title', title, '--msgbox', 'Disposable lifecycle test'],
                 env=dict(os.environ, QT_QPA_PLATFORM='wayland', WAYLAND_DISPLAY='kwake-test'), stdout=log, stderr=log))
         wait_for(lambda: len(inspect()) == 3)
-        state = inspect('for (const w of workspace.stackingOrder) if (w.caption.includes("Kwake prehidden")) w.skipTaskbar = true;')
+        state = inspect('for (const w of workspace.stackingOrder) if (w.caption.includes("Kwake prehidden")) w.skipTaskbar = true;'
+                        'for (const w of workspace.stackingOrder) if (w.caption === "Kwake managed") w.desktops = [workspace.desktops[1]];')
         assert sum(w['hidden'] for w in state) == 1, state
+        assert next(w['desktops'] for w in state if w['caption'] == 'Kwake managed') == [2], state
         for cycle in range(3):
             enabled(True)
             wait_for(lambda: any(w['hidden'] and 'Kwake managed' in w['caption'] for w in inspect()))
+            assert next(w['desktops'] for w in inspect() if w['caption'] == 'Kwake managed') == []
             inspect('for (const w of workspace.stackingOrder) if (w.caption === "Kwake managed") w.minimized = true;')
             command(qdbus, 'org.kde.kglobalaccel', '/component/kwin', 'org.kde.kglobalaccel.Component.invokeShortcut', 'kwake_Managed')
             wait_for(lambda: not next(w['minimized'] for w in inspect() if w['caption'] == 'Kwake managed'))
@@ -93,6 +97,7 @@ def run_session(root):
             assert not next(w['hidden'] for w in state if 'Kwake managed' in w['caption']), state
             assert not next(w['hidden'] for w in state if 'Kwake untouched' in w['caption']), state
             assert next(w['hidden'] for w in state if 'Kwake prehidden' in w['caption']), state
+            assert next(w['desktops'] for w in state if w['caption'] == 'Kwake managed') == [2], state
             late = subprocess.Popen(['kdialog', '--title', 'Kwake managed late', '--msgbox', 'Disposable lifecycle test'],
                 env=dict(os.environ, QT_QPA_PLATFORM='wayland', WAYLAND_DISPLAY='kwake-test'), stdout=log, stderr=log)
             processes.append(late)

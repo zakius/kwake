@@ -19,6 +19,8 @@ let pending = Object.create(null);
 let dying = Object.create(null);
 // Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
 let hidden = new Set();
+// The desktops and activities that windows had before this script put them on all.
+let pinned = new Map();
 let watched = new Map();
 
 function readEntries() {
@@ -105,6 +107,7 @@ function unwatchWindow(win) {
 function forgetWindow(win) {
     unwatchWindow(win);
     hidden.delete(win);
+    pinned.delete(win);
     refreshTaskbarState(win);
 }
 
@@ -125,11 +128,13 @@ function refreshTaskbarState(removed) {
         findWindow(unsettled[i], windows, claimed);
     }
 
+    const managed = new Set();
     const taskbarWindows = new Set();
     for (let i = 0; i < rows.length; ++i) {
         const entry = rows[i];
         const win = entry.window;
         if (!win) continue;
+        managed.add(win);
         keepOnAllWorkspaces(win);
         if (entry.shortcut) taskbarWindows.add(win);
     }
@@ -142,14 +147,45 @@ function refreshTaskbarState(removed) {
         }
     }
     taskbarWindows.forEach(hideFromTaskbar);
+    for (const win of Array.from(pinned.keys())) {
+        if (!managed.has(win)) restoreWorkspaces(win);
+    }
 }
 
 function keepOnAllWorkspaces(win) {
     // Empty lists mean all desktops / all activities in KWin.
     const desktops = win.desktops;
-    if (desktops && desktops.length) win.desktops = [];
+    if (desktops && desktops.length) {
+        rememberWorkspaces(win, "desktops", desktops);
+        win.desktops = [];
+    }
     const activities = win.activities;
-    if (activities && activities.length) win.activities = [];
+    if (activities && activities.length) {
+        rememberWorkspaces(win, "activities", activities);
+        win.activities = [];
+    }
+}
+
+function rememberWorkspaces(win, kind, value) {
+    if (!pinned.has(win)) pinned.set(win, {});
+    const original = pinned.get(win);
+    if (!original[kind]) original[kind] = Array.from(value);
+}
+
+function restoreWorkspaces(win) {
+    const original = pinned.get(win);
+    pinned.delete(win);
+    if (win.deleted) return;
+    // The window in use stays in front of the user, also while an update reloads the script.
+    const active = win === workspace.activeWindow;
+    if (original.desktops) {
+        const desktops = active ? [workspace.currentDesktop] : original.desktops;
+        win.desktops = desktops.filter((desktop) => workspace.desktops.includes(desktop));
+    }
+    if (original.activities) {
+        const activities = active ? [workspace.currentActivity] : original.activities;
+        win.activities = activities.filter((activity) => workspace.activities.includes(activity));
+    }
 }
 
 function hideFromTaskbar(win) {
@@ -277,8 +313,10 @@ function stop() {
         if (win && !win.deleted) win.skipTaskbar = false;
     }
     hidden = new Set();
+    Array.from(pinned.keys()).forEach(restoreWorkspaces);
     entries = Object.create(null);
     rows = [];
+    choosing = [];
     registered = Object.create(null);
     handlers = Object.create(null);
     pending = Object.create(null);

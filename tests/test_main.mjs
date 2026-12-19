@@ -34,7 +34,10 @@ const workspace = {
     get stackingOrder() { return stackingList; },
     set stackingOrder(list) { stackingList = list; },
     activeWindow: null,
+    desktops: ["desktop 1", "desktop 2"],
     currentDesktop: "desktop 1",
+    activities: ["activity 1", "activity 2"],
+    currentActivity: "activity 1",
     windowAdded: addedSignal,
     windowRemoved: removedSignal,
 };
@@ -83,6 +86,22 @@ assert.deepStrictEqual([...term.desktops], []);
 assert.deepStrictEqual([...term.activities], []);
 assert.deepStrictEqual(chat.desktops, []);
 assert.deepStrictEqual(chat.activities, []);
+
+scenario("A window goes back to its own desktop and activity when its row is removed, or to the current ones if it has focus.");
+chat.desktops = ["desktop 2", "removed desktop"];
+chat.activities = ["activity 2"];
+shortcuts.kwake_Term.callback();
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], []);
+workspace.activeWindow = term;
+reload("");
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], ["desktop 2", "activity 2"]);
+assert.deepStrictEqual([...term.desktops, ...term.activities], ["desktop 1", "activity 1"]);
+chat.desktops = [];
+chat.activities = [];
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`\nChat | vesktop |  | Alt+1");
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`");
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], []);
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`\nChat | vesktop |  | Alt+1");
 
 scenario("Switching from one focused managed window to another never lets KWin hand focus to a third window on the way.");
 const bystander = win("unrelated");
@@ -338,7 +357,12 @@ workspace.stackingOrder = workspace.stackingOrder.filter(w => w !== orphanWin);
 scenario("Stopping gives back the windows Kwake hid and disconnects every signal.");
 reload("Term | com.mitchellh.ghostty | | Meta+T\nPrivate | private | | Meta+P");
 assert.ok(term.skipTaskbar && alreadyHidden.skipTaskbar);
+term.desktops = ["desktop 2"];
+workspace.activeWindow = null;
+configChanged();
+assert.deepStrictEqual([...term.desktops], []);
 runtime.stop();
+assert.deepStrictEqual([...term.desktops], ["desktop 1"]);
 assert.ok(!term.skipTaskbar && alreadyHidden.skipTaskbar && panel.skipTaskbar);
 configChanged();
 term.captionChanged.emit();
