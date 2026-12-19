@@ -120,6 +120,15 @@ KCM.SimpleKCM {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
+            visible: kcm.saveError !== ""
+            type: Kirigami.MessageType.Error
+            text: kcm.saveError === "config"
+                ? i18n("Your changes were not saved, because the KWin settings file (kwinrc) cannot be changed. Check that you can write to it.")
+                : i18n("Your changes were saved, but KDE's shortcut service did not answer, so they are not active yet. Click Apply to try again.")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
             visible: root.collision !== ""
             type: Kirigami.MessageType.Warning
             text: root.collision

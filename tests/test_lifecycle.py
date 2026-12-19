@@ -160,8 +160,17 @@ def run_session(root):
             wait_for(lambda: (binding('Other'), binding('Offline')) == ([], [meta_f8]))
             print('Settings page: a key moves to another row by a swap, a rename and a removal, also while Kwake is disabled.')
             save('')
+            assert command('kreadconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries') == ''
             wait_for(lambda: [w['caption'] for w in inspect() if w['hidden']] == ['Kwake prehidden'])
             print('Removing multiple rows restores every taskbar button Kwake hid.')
+            with (root / 'config/kwinrc').open('a') as kwinrc:
+                kwinrc.write('\n[Script-kwake]\nEntries[$i]=\n')
+            try:
+                save('Locked | org.kde.kdialog | Kwake managed | Meta+F8')
+                raise AssertionError('a save to a locked kwinrc entry reported success')
+            except subprocess.CalledProcessError as error:
+                assert 'not saved: config' in error.stderr, error.stderr
+            print('Settings page: a save that kwinrc refuses is reported.')
         else:
             print('Skipped the settings page step: set KWAKE_KCM_BUILD to a kcm build directory.')
         output = log_path.read_text()

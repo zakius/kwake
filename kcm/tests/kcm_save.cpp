@@ -22,5 +22,9 @@ int main(int argc, char **argv)
     result.plugin->load();
     result.plugin->setProperty("entries", args.at(2));
     result.plugin->save();
+    if (result.plugin->needsSave()) {
+        std::fprintf(stderr, "not saved: %s\n", qPrintable(result.plugin->property("saveError").toString()));
+        return 1;
+    }
     return 0;
 }

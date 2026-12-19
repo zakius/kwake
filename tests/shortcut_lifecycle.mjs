@@ -26,7 +26,7 @@ if (!kcmWrite) {
 }
 
 // Whether save() first takes the keys away from every row that loses them.
-const kcmReleases = /setShortcutKeys\(it\.key\(\), QString\(\)\)/.test(kcmCpp);
+const kcmReleases = /updates\.append\(\{it\.key\(\), QString\(\)\}\)/.test(kcmCpp);
 
 function qmlFunction(name) {
     const start = mainQml.indexOf(`function ${name}(`);
