@@ -201,7 +201,7 @@ function run(scenario, choices) {
 
 function violations(state, scenario) {
     const found = [];
-    const final = parseEntries(scenario.saves[scenario.saves.length - 1]).entries;
+    const final = parseEntries(scenario.saves[scenario.saves.length - 1] ?? scenario.initial).entries;
     for (const entry of final) {
         const binding = state.daemon.get(entry.id);
         if (!binding) found.push(`${entry.id} has no binding in kglobalaccel`);
@@ -291,6 +291,12 @@ const SCENARIOS = [
         initial: "A | a | | Meta+1",
         saves: ["B | a | | Meta+1"],
         byHand: true,
+    },
+    {
+        name: "rename a row in kwinrc while Kwake is disabled",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }]],
+        initial: "B | a | | Meta+1",
+        saves: [],
     },
     {
         name: "swap the shortcuts of two rows",

@@ -28,7 +28,7 @@ The model, and the code each part stands for:
 
 - KWin's event loop runs one task at a time. Posted events (`handler.destroy()` deferred deletes, `Qt.callLater`) and incoming D-Bus messages interleave in any order.
 - A deferred delete emits `Component.destruction` first and then destroys the QAction, which sends `setInactive` (the order the comment in `destroyShortcut` relies on).
-- Creating a ShortcutHandler sends `register`. kglobalaccel keeps a saved binding over the keys an action registers with. So the settings page sets edited keys in kglobalaccel itself, and the script only re-creates the handler. The script unregisters a shortcut only when its row is gone, and before it registers any new row.
+- Creating a ShortcutHandler sends `register`. kglobalaccel keeps a saved binding over the keys an action registers with. So the settings page sets edited keys in kglobalaccel itself, and the script only re-creates the handler. The script unregisters a shortcut only when its row is gone, and before it registers any new row. At start it waits for `shortcutNames` and unregisters shortcuts without a row first.
 - Up to Plasma 6.6, kglobalaccel leaves out a key that another shortcut holds, even an inactive one, and saves the shortcut without it. From 6.7 it keeps the key on both. The model uses the older rule, which is the stricter one.
 - D-Bus delivers to each destination in the order the bus daemon received the messages: one queue into kglobalaccel, one into KWin.
 - `KwakeKCM::save()` writes kwinrc (a failed write or call stops it, which the model leaves out), takes the keys from every row that gives its key up, sets them on every row whose keys changed or that is new, waiting for each `setForeignShortcutKeys`, then sends `reconfigure`. `setForeignShortcutKeys` changes only a shortcut kglobalaccel already has. The check reads `kcm.cpp` to find how save writes to kglobalaccel. It also knows the `unregister` that older trees call, so it can replay them. It stops with an error if nothing matches.
@@ -54,7 +54,7 @@ A modeling error usually shows as a trace step the real system cannot take. Comp
 
 ## Coverage record
 
-- `script/contents/code/main.js`: `applyConfig`, `afterHandlerGone`, `start`, `stop`, `unregisterShortcut`.
+- `script/contents/code/main.js`: `applyConfig`, `afterHandlerGone`, `start`, `begin`, `stop`, `unregisterShortcut`.
 - `script/contents/ui/Kwake.qml`: `registerShortcut`, `destroyShortcut`, `callDBus`.
 - `kcm/src/kcm.cpp`: `KwakeKCM::save`.
 

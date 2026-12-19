@@ -8,6 +8,7 @@ let destroyShortcut;
 let callDBus;
 let log;
 
+let started = false;
 let stopped = false;
 let entries = Object.create(null);
 // Indexed loops over these rows avoid QV4's per-iteration allocations on shortcuts and window signals.
@@ -304,6 +305,8 @@ function applyConfig() {
 function stop() {
     if (stopped) return;
     stopped = true;
+    if (!started) return;
+    started = false;
     // KWin shares the QML engine, so these signal callbacks outlive the root object.
     options.configChanged.disconnect(applyConfig);
     workspace.windowAdded.disconnect(windowAdded);
@@ -336,6 +339,22 @@ function start(host) {
     callDBus = host.callDBus;
     log = host.logMessage;
 
+    callDBus(KGA_SERVICE, "/component/kwin", "org.kde.kglobalaccel.Component", "shortcutNames", begin);
+}
+
+// Runs once kglobalaccel has listed its shortcuts, or without a list if it cannot.
+function begin(names) {
+    if (stopped) return;
+    started = true;
+
+    // Before any row registers: up to Plasma 6.6, kglobalaccel drops a key that another shortcut holds.
+    readEntries();
+    (Array.isArray(names) ? names : []).forEach((name) => {
+        if (name.startsWith(Entries.SHORTCUT_PREFIX) && !entries[name]) {
+            log(`Kwake: dropping orphaned shortcut ${name}`);
+            unregisterShortcut(name);
+        }
+    });
     applyConfig();
     workspace.stackingOrder.forEach(watchWindow);
     // KWin doesn't reload a script on reconfigure, but configChanged fires and readConfig then returns the saved
@@ -343,20 +362,4 @@ function start(host) {
     options.configChanged.connect(applyConfig);
     workspace.windowAdded.connect(windowAdded);
     workspace.windowRemoved.connect(forgetWindow);
-
-    callDBus(
-        KGA_SERVICE,
-        "/component/kwin",
-        "org.kde.kglobalaccel.Component",
-        "shortcutNames",
-        (names) => {
-            if (stopped || !Array.isArray(names)) return;
-            names.forEach((name) => {
-                if (name.startsWith(Entries.SHORTCUT_PREFIX) && !entries[name]) {
-                    log(`Kwake: dropping orphaned shortcut ${name}`);
-                    unregisterShortcut(name);
-                }
-            });
-        }
-    );
 }

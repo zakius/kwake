@@ -39,13 +39,17 @@ QtObject {
         handler.destroy()
     }
 
+    // callback gets the reply's values, or nothing if the call failed.
     function callDBus(service, path, dbusInterface, method, ...args) {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null
         const call = dbusComponent.createObject(root, {
             service: service, path: path, dbusInterface: dbusInterface,
             method: method, arguments: args
         })
-        if (callback) call.finished.connect(values => callback(...values))
+        if (callback) {
+            call.finished.connect(values => callback(...values))
+            call.failed.connect(() => callback())
+        }
         call.finished.connect(() => call.destroy())
         call.failed.connect(() => call.destroy())
         call.call()

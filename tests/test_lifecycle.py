@@ -164,6 +164,14 @@ def run_session(root):
             assert [owner('Meta+F8'), owner('')] == ['', ''], owner('Meta+F8')
             print('Settings page: a key that another action has is reported, a key of a Kwake row is not.')
             print('Settings page: a key moves to another row by a swap, a rename and a removal, also while Kwake is disabled.')
+            # A key moves by hand while Kwake is disabled.
+            enabled(False)
+            command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries',
+                    'Byhand | org.kde.kdialog | Kwake managed | Meta+F8')
+            enabled(True)
+            wait_for(lambda: (binding('Offline'), binding('Byhand')) == ([], [meta_f8]))
+            save('Byhand | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: sum(w['hidden'] for w in inspect()) == 3)
             save('')
             assert command('kreadconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries') == ''
             wait_for(lambda: [w['caption'] for w in inspect() if w['hidden']] == ['Kwake prehidden'])
