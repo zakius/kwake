@@ -12,6 +12,7 @@ let stopped = false;
 let entries = Object.create(null);
 // Indexed loops over these rows avoid QV4's per-iteration allocations on shortcuts and window signals.
 let rows = [];
+let choosing = [];
 let registered = Object.create(null);
 let handlers = Object.create(null);
 let pending = Object.create(null);
@@ -34,6 +35,8 @@ function readEntries() {
         byId[entry.id] = entry;
     }
     entries = byId;
+    // Rows with a title filter choose first, so a general row doesn't take the window they need.
+    choosing = rows.filter((entry) => entry.captionLower).concat(rows.filter((entry) => !entry.captionLower));
 }
 
 function unregisterShortcut(id) {
@@ -62,29 +65,30 @@ function isManageableWindow(win) {
 }
 
 function findWindow(entry, windows, claimed) {
-    const matches = windows.filter((win) => {
+    let matches = windows.filter((win) => {
         if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
         if (!win.normalWindow && !win.dialog) return false;
         return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
     });
-    if (!matches.length) {
-        entry.window = undefined;
-        return;
-    }
+    // A row that has a window gives it up only for a normal window that no other row has.
+    if (entry.window) matches = matches.filter((win) => win.normalWindow && !claimed.has(win));
+    if (!matches.length) return;
     const normal = matches.filter((win) => win.normalWindow);
     const byType = normal.length ? normal : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
     const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
-    entry.window = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
-    claimed.add(entry.window);
+    const chosen = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
+    entry.window = chosen;
+    entry.settled = chosen.normalWindow && !claimed.has(chosen);
+    claimed.add(chosen);
 }
 
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
-    const onCaption = () => checkUnmatched(win, true);
-    const onClass = () => checkUnmatched(win, false);
+    const onCaption = () => checkUnsettled(win, true);
+    const onClass = () => checkUnsettled(win, false);
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
@@ -109,19 +113,16 @@ function refreshTaskbarState(removed) {
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
     const liveWindows = new Set(windows);
     const claimed = new Set();
-    const unmatched = [];
-    for (let i = 0; i < rows.length; ++i) {
-        const entry = rows[i];
-        const retained = entry.window;
-        if (retained && liveWindows.has(retained)) {
-            claimed.add(retained);
-        } else {
-            unmatched.push(entry);
-        }
+    const unsettled = [];
+    for (let i = 0; i < choosing.length; ++i) {
+        const entry = choosing[i];
+        if (!liveWindows.has(entry.window)) entry.window = undefined;
+        entry.settled = Boolean(entry.window && entry.window.normalWindow && !claimed.has(entry.window));
+        if (entry.window) claimed.add(entry.window);
+        if (!entry.settled) unsettled.push(entry);
     }
-    unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
-    for (let i = 0; i < unmatched.length; ++i) {
-        findWindow(unmatched[i], windows, claimed);
+    for (let i = 0; i < unsettled.length; ++i) {
+        findWindow(unsettled[i], windows, claimed);
     }
 
     const taskbarWindows = new Set();
@@ -158,13 +159,13 @@ function hideFromTaskbar(win) {
     }
 }
 
-function checkUnmatched(win, captionChanged) {
+function checkUnsettled(win, captionChanged) {
     if (stopped || !isManageableWindow(win)) return;
     let winClassLower;
     let winCaptionLower;
     for (let i = 0; i < rows.length; ++i) {
         const entry = rows[i];
-        if (entry.window || (captionChanged && !entry.captionLower)) continue;
+        if (entry.settled || entry.window === win || (captionChanged && !entry.captionLower)) continue;
         if (winClassLower === undefined) winClassLower = win.resourceClass.toLowerCase();
         if (winClassLower !== entry.resourceClassLower) continue;
         if (captionChanged) {
@@ -178,7 +179,7 @@ function checkUnmatched(win, captionChanged) {
 
 function windowAdded(win) {
     watchWindow(win);
-    checkUnmatched(win, false);
+    checkUnsettled(win, false);
 }
 
 function toggleWindow(id) {
