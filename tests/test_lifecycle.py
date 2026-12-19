@@ -123,26 +123,38 @@ def run_session(root):
         kcm_build = os.environ.get('KWAKE_KCM_BUILD')
         if kcm_build:
             kcm_build = Path(kcm_build).resolve()
-            def binding():
+            def binding(name='Managed'):
                 reply = command('busctl', '--user', 'call', 'org.kde.kglobalaccel', '/kglobalaccel', 'org.kde.KGlobalAccel',
-                                'shortcut', 'as', '4', 'kwin', 'kwake_Managed', 'KWin', 'Toggle Managed')
+                                'shortcut', 'as', '4', 'kwin', f'kwake_{name}', 'KWin', f'Toggle {name}')
                 return reply.split()[2:]
-            meta_f9, meta_f10, meta_f12 = (str(0x10000000 | key) for key in (0x01000038, 0x01000039, 0x0100003b))
+            def save(entries):
+                command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), entries)
+            meta_f8, meta_f9, meta_f10, meta_f12 = (str(0x10000000 | key) for key in (0x01000037, 0x01000038, 0x01000039, 0x0100003b))
             enabled(True)
             wait_for(lambda: binding() == [meta_f10])
             enabled(False)
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'),
-                    'Managed | org.kde.kdialog | Kwake managed | Meta+F12\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F12\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
             enabled(True)
             wait_for(lambda: binding() == [meta_f12])
             print('Settings page: a shortcut saved while Kwake is disabled takes effect.')
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'),
-                    'Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11\n'
-                    'Other | org.kde.kdialog | Kwake untouched | Meta+F8')
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11\n'
+                 'Other | org.kde.kdialog | Kwake untouched | Meta+F8')
             wait_for(lambda: binding() == [meta_f9])
             print('Settings page: a shortcut saved while Kwake runs takes effect.')
             wait_for(lambda: sum(w['hidden'] for w in inspect()) == 3)
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), '')
+            # Up to Plasma 6.6, kglobalaccel drops a key that another shortcut still holds.
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: (binding(), binding('Other')) == ([meta_f8], [meta_f9]))
+            save('Renamed | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: (binding(), binding('Renamed')) == ([], [meta_f8]))
+            save('Other | org.kde.kdialog | Kwake untouched | Meta+F8')
+            wait_for(lambda: (binding('Renamed'), binding('Other')) == ([], [meta_f8]))
+            enabled(False)
+            save('Offline | org.kde.kdialog | Kwake managed | Meta+F8')
+            enabled(True)
+            wait_for(lambda: (binding('Other'), binding('Offline')) == ([], [meta_f8]))
+            print('Settings page: a key moves to another row by a swap, a rename and a removal, also while Kwake is disabled.')
+            save('')
             wait_for(lambda: [w['caption'] for w in inspect() if w['hidden']] == ['Kwake prehidden'])
             print('Removing multiple rows restores every taskbar button Kwake hid.')
         else:

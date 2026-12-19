@@ -25,6 +25,9 @@ if (!kcmWrite) {
     throw new Error("kcm.cpp no longer writes to kglobalaccel in a way this model knows; update kcmStep() here");
 }
 
+// Whether save() first takes the keys away from every row that loses them.
+const kcmReleases = /setShortcutKeys\(it\.key\(\), QString\(\)\)/.test(kcmCpp);
+
 function qmlFunction(name) {
     const start = mainQml.indexOf(`function ${name}(`);
     if (start < 0) return "";
@@ -103,16 +106,20 @@ function run(scenario, choices) {
     });
     script.start(host);
 
+    // Up to Plasma 6.6, kglobalaccel leaves out a key that another shortcut
+    // holds, also an inactive one, and saves the shortcut without it.
+    const freeKeys = (id, keys) => [...daemon].some(([other, b]) => other !== id && b.keys === keys) ? "" : keys;
+
     const daemonStep = (message) => {
         const binding = daemon.get(message.id);
         if (message.op === "register") {
             // A saved binding wins over the keys an action registers with.
-            daemon.set(message.id, { keys: binding ? binding.keys : message.keys, active: true });
+            daemon.set(message.id, { keys: binding ? binding.keys : freeKeys(message.id, message.keys), active: true });
         } else if (message.op === "setInactive") {
             if (binding) daemon.set(message.id, { keys: binding.keys, active: false });
         } else if (message.op === "setKeys") {
             // setForeignShortcutKeys changes only a shortcut kglobalaccel has.
-            if (binding) daemon.set(message.id, { keys: message.keys, active: binding.active });
+            if (binding) daemon.set(message.id, { keys: freeKeys(message.id, message.keys), active: binding.active });
         } else if (message.op === "unregister") {
             daemon.delete(message.id);
         } else if (message.op === "shortcutNames") {
@@ -143,14 +150,19 @@ function run(scenario, choices) {
             const edited = kcmWrite.op === "setKeys"
                 ? [...after].filter(([id, keys]) => before.get(id) !== keys)
                 : [...before].filter(([id, keys]) => after.get(id) !== keys);
-            kcm.writes = edited.map(([id, keys]) => ({ op: kcmWrite.op, id, keys: kcmWrite.op === "setKeys" ? keys : undefined }));
+            const released = kcmReleases ? [...before].filter(([id, keys]) => after.get(id) !== keys) : [];
+            kcm.writes = [
+                ...released.map(([id]) => ({ op: kcmWrite.op, id, keys: "" })),
+                ...edited.map(([id, keys]) => ({ op: kcmWrite.op, id, keys: kcmWrite.op === "setKeys" ? keys : undefined })),
+            ];
+            if (scenario.byHand) kcm.writes = [];
             trace.push(`  KCM writes kwinrc: ${JSON.stringify(configFile)}`);
         }
         if (kcmWrite.blocks && kcm.writes.length) {
             const write = kcm.writes.shift();
             kcm.waiting = true;
             daemonBus.push(Object.assign({ from: "kcm", reply: () => { kcm.waiting = false; } }, write));
-            trace.push(`  KCM calls ${write.op}(${write.id}) and waits`);
+            trace.push(`  KCM calls ${write.op}(${write.id}, ${write.keys}) and waits`);
             return;
         }
         for (const write of kcm.writes) {
@@ -260,6 +272,43 @@ const SCENARIOS = [
         saved: [["kwake_A", { keys: "Meta+1", active: false }]],
         initial: "A | a | | Meta+1",
         saves: ["A | a | | Meta+2", "A | a | | Meta+1"],
+    },
+    {
+        name: "rename a row",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }]],
+        initial: "A | a | | Meta+1",
+        saves: ["B | a | | Meta+1"],
+    },
+    {
+        name: "rename a row and rename it back",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }]],
+        initial: "A | a | | Meta+1",
+        saves: ["B | a | | Meta+1", "A | a | | Meta+1"],
+    },
+    {
+        name: "rename a row in kwinrc, without the settings page",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }]],
+        initial: "A | a | | Meta+1",
+        saves: ["B | a | | Meta+1"],
+        byHand: true,
+    },
+    {
+        name: "swap the shortcuts of two rows",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }], ["kwake_B", { keys: "Meta+2", active: false }]],
+        initial: "A | a | | Meta+1\nB | b | | Meta+2",
+        saves: ["A | a | | Meta+2\nB | b | | Meta+1"],
+    },
+    {
+        name: "give a row the key that another row gives up",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }], ["kwake_B", { keys: "Meta+2", active: false }]],
+        initial: "A | a | | Meta+1\nB | b | | Meta+2",
+        saves: ["A | a | | Meta+2\nB | b | | Meta+3"],
+    },
+    {
+        name: "remove a row and give its key to another",
+        saved: [["kwake_A", { keys: "Meta+1", active: false }], ["kwake_B", { keys: "Meta+2", active: false }]],
+        initial: "A | a | | Meta+1\nB | b | | Meta+2",
+        saves: ["B | b | | Meta+1"],
     },
 ];
 

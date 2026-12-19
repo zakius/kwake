@@ -117,13 +117,18 @@ public:
         // script then sees no change and never registers again.
         const QHash<QString, QString> before = shortcutsById(m_saved);
         const QHash<QString, QString> after = shortcutsById(m_entries);
-        for (auto it = after.cbegin(); it != after.cend(); ++it) {
-            if (before.contains(it.key()) && before.value(it.key()) == it.value()) {
-                continue;
+        // Up to Plasma 6.6, KGlobalAccel drops a key that another shortcut still
+        // holds, for good. Take the keys from every row that gives its key up
+        // before any row, also a new one the script registers, asks for them.
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (!after.contains(it.key()) || after.value(it.key()) != it.value()) {
+                setShortcutKeys(it.key(), QString());
             }
-            auto setKeys = QDBusMessage::createMethodCall(u"org.kde.kglobalaccel"_s, u"/kglobalaccel"_s, u"org.kde.KGlobalAccel"_s, u"setForeignShortcutKeys"_s);
-            setKeys.setArguments({QStringList{u"kwin"_s, it.key(), QString(), QString()}, QVariant::fromValue(toDBusKeys(it.value()))});
-            QDBusConnection::sessionBus().call(setKeys, QDBus::Block, 2000);
+        }
+        for (auto it = after.cbegin(); it != after.cend(); ++it) {
+            if (!before.contains(it.key()) || before.value(it.key()) != it.value()) {
+                setShortcutKeys(it.key(), it.value());
+            }
         }
 
         m_saved = m_entries;
@@ -176,6 +181,13 @@ public:
     }
 
 private:
+    void setShortcutKeys(const QString &id, const QString &shortcut) const
+    {
+        auto setKeys = QDBusMessage::createMethodCall(u"org.kde.kglobalaccel"_s, u"/kglobalaccel"_s, u"org.kde.KGlobalAccel"_s, u"setForeignShortcutKeys"_s);
+        setKeys.setArguments({QStringList{u"kwin"_s, id, QString(), QString()}, QVariant::fromValue(toDBusKeys(shortcut))});
+        QDBusConnection::sessionBus().call(setKeys, QDBus::Block, 2000);
+    }
+
     QHash<QString, QString> shortcutsById(const QString &entries) const
     {
         const QString parser = u":/kcm/"_s + metaData().pluginId() + u"/entries.mjs"_s;

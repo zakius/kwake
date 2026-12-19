@@ -227,13 +227,12 @@ function applyConfig() {
     for (const id in registered) {
         if (!entries[id]) {
             log(`Kwake: dropping shortcut ${id}`);
-            const gen = (pending[id] = (pending[id] || 0) + 1);
+            // Cancels a registration that still waits for the old handler.
+            pending[id] = (pending[id] || 0) + 1;
             delete registered[id];
-            afterHandlerGone(id, () => {
-                if (!stopped && pending[id] === gen) {
-                    unregisterShortcut(id);
-                }
-            });
+            // Before the rows below register: up to Plasma 6.6, kglobalaccel drops a key that another shortcut holds.
+            unregisterShortcut(id);
+            afterHandlerGone(id, () => {});
         }
     }
 
