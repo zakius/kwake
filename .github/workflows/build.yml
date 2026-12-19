@@ -34,7 +34,7 @@ jobs:
           apt-get install -y --no-install-recommends kwin-wayland kdialog python3 \
             dbus-daemon qdbus-qt6 libkf6config-bin libgl1-mesa-dri libcap2-bin qt6-wayland systemd \
             build-essential cmake extra-cmake-modules qt6-base-dev qt6-declarative-dev \
-            libkf6coreaddons-dev libkf6config-dev libkf6kcmutils-dev
+            libkf6coreaddons-dev libkf6config-dev libkf6globalaccel-dev libkf6kcmutils-dev
           # The container cannot grant KWin's file-based CAP_SYS_NICE capability.
           setcap -r /usr/bin/kwin_wayland
 

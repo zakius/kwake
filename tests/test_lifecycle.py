@@ -45,7 +45,7 @@ def run_session(root):
         name = f'inspect-{counter}'
         marker = f'KWAKE_STATE_{counter} '
         script = root / f'{name}.js'
-        script.write_text(setup + '\nprint(' + json.dumps(marker) + '+ JSON.stringify(workspace.stackingOrder.map(w => ({caption:w.caption, hidden:w.skipTaskbar, minimized:w.minimized, active:w === workspace.activeWindow}))));')
+        script.write_text(setup + '\nprint(' + json.dumps(marker) + '+ JSON.stringify(workspace.stackingOrder.map(w => ({caption:w.caption, hidden:w.skipTaskbar, minimized:w.minimized, active:w === workspace.activeWindow, desktops:w.desktops.map(d => d.x11DesktopNumber)}))));')
         script_id = bus('/Scripting', 'org.kde.kwin.Scripting.loadScript', str(script), name)
         bus('/Scripting/Script' + script_id, 'org.kde.kwin.Script.run')
         wait_for(lambda: marker in log_path.read_text())
@@ -62,17 +62,21 @@ def run_session(root):
         command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Plugins', '--key', 'kwakeEnabled', 'false')
         command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries',
                 'Managed | org.kde.kdialog | Kwake managed | Meta+F10\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
+        command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Desktops', '--key', 'Number', '2')
         processes.append(subprocess.Popen(['kwin_wayland', '--virtual', '--no-lockscreen', '--no-kactivities', '--socket', 'kwake-test'], stdout=log, stderr=log))
         wait_for(lambda: subprocess.run([qdbus, 'org.kde.KWin', '/Scripting'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2).returncode == 0)
         for title in ('Kwake managed', 'Kwake untouched', 'Kwake prehidden'):
             processes.append(subprocess.Popen(['kdialog', '--title', title, '--msgbox', 'Disposable lifecycle test'],
                 env=dict(os.environ, QT_QPA_PLATFORM='wayland', WAYLAND_DISPLAY='kwake-test'), stdout=log, stderr=log))
         wait_for(lambda: len(inspect()) == 3)
-        state = inspect('for (const w of workspace.stackingOrder) if (w.caption.includes("Kwake prehidden")) w.skipTaskbar = true;')
+        state = inspect('for (const w of workspace.stackingOrder) if (w.caption.includes("Kwake prehidden")) w.skipTaskbar = true;'
+                        'for (const w of workspace.stackingOrder) if (w.caption === "Kwake managed") w.desktops = [workspace.desktops[1]];')
         assert sum(w['hidden'] for w in state) == 1, state
+        assert next(w['desktops'] for w in state if w['caption'] == 'Kwake managed') == [2], state
         for cycle in range(3):
             enabled(True)
             wait_for(lambda: any(w['hidden'] and 'Kwake managed' in w['caption'] for w in inspect()))
+            assert next(w['desktops'] for w in inspect() if w['caption'] == 'Kwake managed') == []
             inspect('for (const w of workspace.stackingOrder) if (w.caption === "Kwake managed") w.minimized = true;')
             command(qdbus, 'org.kde.kglobalaccel', '/component/kwin', 'org.kde.kglobalaccel.Component.invokeShortcut', 'kwake_Managed')
             wait_for(lambda: not next(w['minimized'] for w in inspect() if w['caption'] == 'Kwake managed'))
@@ -93,6 +97,7 @@ def run_session(root):
             assert not next(w['hidden'] for w in state if 'Kwake managed' in w['caption']), state
             assert not next(w['hidden'] for w in state if 'Kwake untouched' in w['caption']), state
             assert next(w['hidden'] for w in state if 'Kwake prehidden' in w['caption']), state
+            assert next(w['desktops'] for w in state if w['caption'] == 'Kwake managed') == [2], state
             late = subprocess.Popen(['kdialog', '--title', 'Kwake managed late', '--msgbox', 'Disposable lifecycle test'],
                 env=dict(os.environ, QT_QPA_PLATFORM='wayland', WAYLAND_DISPLAY='kwake-test'), stdout=log, stderr=log)
             processes.append(late)
@@ -123,28 +128,62 @@ def run_session(root):
         kcm_build = os.environ.get('KWAKE_KCM_BUILD')
         if kcm_build:
             kcm_build = Path(kcm_build).resolve()
-            def binding():
+            def binding(name='Managed'):
                 reply = command('busctl', '--user', 'call', 'org.kde.kglobalaccel', '/kglobalaccel', 'org.kde.KGlobalAccel',
-                                'shortcut', 'as', '4', 'kwin', 'kwake_Managed', 'KWin', 'Toggle Managed')
+                                'shortcut', 'as', '4', 'kwin', f'kwake_{name}', 'KWin', f'Toggle {name}')
                 return reply.split()[2:]
-            meta_f9, meta_f10, meta_f12 = (str(0x10000000 | key) for key in (0x01000038, 0x01000039, 0x0100003b))
+            def save(entries):
+                command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), entries)
+            meta_f8, meta_f9, meta_f10, meta_f12 = (str(0x10000000 | key) for key in (0x01000037, 0x01000038, 0x01000039, 0x0100003b))
             enabled(True)
             wait_for(lambda: binding() == [meta_f10])
             enabled(False)
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'),
-                    'Managed | org.kde.kdialog | Kwake managed | Meta+F12\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F12\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11')
             enabled(True)
             wait_for(lambda: binding() == [meta_f12])
             print('Settings page: a shortcut saved while Kwake is disabled takes effect.')
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'),
-                    'Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11\n'
-                    'Other | org.kde.kdialog | Kwake untouched | Meta+F8')
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F9\nHidden | org.kde.kdialog | Kwake prehidden | Meta+F11\n'
+                 'Other | org.kde.kdialog | Kwake untouched | Meta+F8')
             wait_for(lambda: binding() == [meta_f9])
             print('Settings page: a shortcut saved while Kwake runs takes effect.')
             wait_for(lambda: sum(w['hidden'] for w in inspect()) == 3)
-            command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), '')
+            # Up to Plasma 6.6, kglobalaccel drops a key that another shortcut still holds.
+            save('Managed | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: (binding(), binding('Other')) == ([meta_f8], [meta_f9]))
+            save('Renamed | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: (binding(), binding('Renamed')) == ([], [meta_f8]))
+            save('Other | org.kde.kdialog | Kwake untouched | Meta+F8')
+            wait_for(lambda: (binding('Renamed'), binding('Other')) == ([], [meta_f8]))
+            enabled(False)
+            save('Offline | org.kde.kdialog | Kwake managed | Meta+F8')
+            enabled(True)
+            wait_for(lambda: (binding('Other'), binding('Offline')) == ([], [meta_f8]))
+            def owner(shortcut):
+                return command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), '--owner', shortcut)
+            assert 'KWin' in owner('Alt+F4'), owner('Alt+F4')
+            assert [owner('Meta+F8'), owner('')] == ['', ''], owner('Meta+F8')
+            print('Settings page: a key that another action has is reported, a key of a Kwake row is not.')
+            print('Settings page: a key moves to another row by a swap, a rename and a removal, also while Kwake is disabled.')
+            # A key moves by hand while Kwake is disabled.
+            enabled(False)
+            command('kwriteconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries',
+                    'Byhand | org.kde.kdialog | Kwake managed | Meta+F8')
+            enabled(True)
+            wait_for(lambda: (binding('Offline'), binding('Byhand')) == ([], [meta_f8]))
+            save('Byhand | org.kde.kdialog | Kwake managed | Meta+F8\nOther | org.kde.kdialog | Kwake untouched | Meta+F9')
+            wait_for(lambda: sum(w['hidden'] for w in inspect()) == 3)
+            save('')
+            assert command('kreadconfig6', '--file', 'kwinrc', '--group', 'Script-kwake', '--key', 'Entries') == ''
             wait_for(lambda: [w['caption'] for w in inspect() if w['hidden']] == ['Kwake prehidden'])
             print('Removing multiple rows restores every taskbar button Kwake hid.')
+            with (root / 'config/kwinrc').open('a') as kwinrc:
+                kwinrc.write('\n[Script-kwake]\nEntries[$i]=\n')
+            try:
+                save('Locked | org.kde.kdialog | Kwake managed | Meta+F8')
+                raise AssertionError('a save to a locked kwinrc entry reported success')
+            except subprocess.CalledProcessError as error:
+                assert 'not saved: config' in error.stderr, error.stderr
+            print('Settings page: a save that kwinrc refuses is reported.')
         else:
             print('Skipped the settings page step: set KWAKE_KCM_BUILD to a kcm build directory.')
         output = log_path.read_text()

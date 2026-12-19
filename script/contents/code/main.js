@@ -8,16 +8,20 @@ let destroyShortcut;
 let callDBus;
 let log;
 
+let started = false;
 let stopped = false;
 let entries = Object.create(null);
 // Indexed loops over these rows avoid QV4's per-iteration allocations on shortcuts and window signals.
 let rows = [];
+let choosing = [];
 let registered = Object.create(null);
 let handlers = Object.create(null);
 let pending = Object.create(null);
 let dying = Object.create(null);
 // Windows this script took off the taskbar. Only these get skipTaskbar back: Plasma panels and docks set it themselves.
 let hidden = new Set();
+// The desktops and activities that windows had before this script put them on all.
+let pinned = new Map();
 let watched = new Map();
 
 function readEntries() {
@@ -34,6 +38,8 @@ function readEntries() {
         byId[entry.id] = entry;
     }
     entries = byId;
+    // Rows with a title filter choose first, so a general row doesn't take the window they need.
+    choosing = rows.filter((entry) => entry.captionLower).concat(rows.filter((entry) => !entry.captionLower));
 }
 
 function unregisterShortcut(id) {
@@ -46,6 +52,8 @@ function afterHandlerGone(id, done) {
     if (handler) {
         dying[id] = [done];
         destroyShortcut(handler, () => {
+            // stop() can run before KWin deletes the handler.
+            if (stopped) return;
             const waiting = dying[id];
             delete dying[id];
             waiting.forEach((f) => f());
@@ -62,29 +70,30 @@ function isManageableWindow(win) {
 }
 
 function findWindow(entry, windows, claimed) {
-    const matches = windows.filter((win) => {
+    let matches = windows.filter((win) => {
         if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
         if (!win.normalWindow && !win.dialog) return false;
         return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
     });
-    if (!matches.length) {
-        entry.window = undefined;
-        return;
-    }
+    // A row that has a window gives it up only for a normal window that no other row has.
+    if (entry.window) matches = matches.filter((win) => win.normalWindow && !claimed.has(win));
+    if (!matches.length) return;
     const normal = matches.filter((win) => win.normalWindow);
     const byType = normal.length ? normal : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
     const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
-    entry.window = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
-    claimed.add(entry.window);
+    const chosen = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
+    entry.window = chosen;
+    entry.settled = chosen.normalWindow && !claimed.has(chosen);
+    claimed.add(chosen);
 }
 
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
-    const onCaption = () => checkUnmatched(win, true);
-    const onClass = () => checkUnmatched(win, false);
+    const onCaption = () => checkUnsettled(win, true);
+    const onClass = () => checkUnsettled(win, false);
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
@@ -101,6 +110,7 @@ function unwatchWindow(win) {
 function forgetWindow(win) {
     unwatchWindow(win);
     hidden.delete(win);
+    pinned.delete(win);
     refreshTaskbarState(win);
 }
 
@@ -109,26 +119,25 @@ function refreshTaskbarState(removed) {
     const windows = workspace.stackingOrder.filter((win) => win !== removed && !win.deleted);
     const liveWindows = new Set(windows);
     const claimed = new Set();
-    const unmatched = [];
-    for (let i = 0; i < rows.length; ++i) {
-        const entry = rows[i];
-        const retained = entry.window;
-        if (retained && liveWindows.has(retained)) {
-            claimed.add(retained);
-        } else {
-            unmatched.push(entry);
-        }
+    const unsettled = [];
+    for (let i = 0; i < choosing.length; ++i) {
+        const entry = choosing[i];
+        if (!liveWindows.has(entry.window)) entry.window = undefined;
+        entry.settled = Boolean(entry.window && entry.window.normalWindow && !claimed.has(entry.window));
+        if (entry.window) claimed.add(entry.window);
+        if (!entry.settled) unsettled.push(entry);
     }
-    unmatched.sort((a, b) => (b.captionLower ? 1 : 0) - (a.captionLower ? 1 : 0));
-    for (let i = 0; i < unmatched.length; ++i) {
-        findWindow(unmatched[i], windows, claimed);
+    for (let i = 0; i < unsettled.length; ++i) {
+        findWindow(unsettled[i], windows, claimed);
     }
 
+    const managed = new Set();
     const taskbarWindows = new Set();
     for (let i = 0; i < rows.length; ++i) {
         const entry = rows[i];
         const win = entry.window;
         if (!win) continue;
+        managed.add(win);
         keepOnAllWorkspaces(win);
         if (entry.shortcut) taskbarWindows.add(win);
     }
@@ -141,14 +150,45 @@ function refreshTaskbarState(removed) {
         }
     }
     taskbarWindows.forEach(hideFromTaskbar);
+    for (const win of Array.from(pinned.keys())) {
+        if (!managed.has(win)) restoreWorkspaces(win);
+    }
 }
 
 function keepOnAllWorkspaces(win) {
     // Empty lists mean all desktops / all activities in KWin.
     const desktops = win.desktops;
-    if (desktops && desktops.length) win.desktops = [];
+    if (desktops && desktops.length) {
+        rememberWorkspaces(win, "desktops", desktops);
+        win.desktops = [];
+    }
     const activities = win.activities;
-    if (activities && activities.length) win.activities = [];
+    if (activities && activities.length) {
+        rememberWorkspaces(win, "activities", activities);
+        win.activities = [];
+    }
+}
+
+function rememberWorkspaces(win, kind, value) {
+    if (!pinned.has(win)) pinned.set(win, {});
+    const original = pinned.get(win);
+    if (!original[kind]) original[kind] = Array.from(value);
+}
+
+function restoreWorkspaces(win) {
+    const original = pinned.get(win);
+    pinned.delete(win);
+    if (win.deleted) return;
+    // The window in use stays in front of the user, also while an update reloads the script.
+    const active = win === workspace.activeWindow;
+    if (original.desktops) {
+        const desktops = active ? [workspace.currentDesktop] : original.desktops;
+        win.desktops = desktops.filter((desktop) => workspace.desktops.includes(desktop));
+    }
+    if (original.activities) {
+        const activities = active ? [workspace.currentActivity] : original.activities;
+        win.activities = activities.filter((activity) => workspace.activities.includes(activity));
+    }
 }
 
 function hideFromTaskbar(win) {
@@ -158,13 +198,13 @@ function hideFromTaskbar(win) {
     }
 }
 
-function checkUnmatched(win, captionChanged) {
+function checkUnsettled(win, captionChanged) {
     if (stopped || !isManageableWindow(win)) return;
     let winClassLower;
     let winCaptionLower;
     for (let i = 0; i < rows.length; ++i) {
         const entry = rows[i];
-        if (entry.window || (captionChanged && !entry.captionLower)) continue;
+        if (entry.settled || entry.window === win || (captionChanged && !entry.captionLower)) continue;
         if (winClassLower === undefined) winClassLower = win.resourceClass.toLowerCase();
         if (winClassLower !== entry.resourceClassLower) continue;
         if (captionChanged) {
@@ -178,7 +218,7 @@ function checkUnmatched(win, captionChanged) {
 
 function windowAdded(win) {
     watchWindow(win);
-    checkUnmatched(win, false);
+    checkUnsettled(win, false);
 }
 
 function toggleWindow(id) {
@@ -227,13 +267,12 @@ function applyConfig() {
     for (const id in registered) {
         if (!entries[id]) {
             log(`Kwake: dropping shortcut ${id}`);
-            const gen = (pending[id] = (pending[id] || 0) + 1);
+            // Cancels a registration that still waits for the old handler.
+            pending[id] = (pending[id] || 0) + 1;
             delete registered[id];
-            afterHandlerGone(id, () => {
-                if (!stopped && pending[id] === gen) {
-                    unregisterShortcut(id);
-                }
-            });
+            // Before the rows below register: up to Plasma 6.6, kglobalaccel drops a key that another shortcut holds.
+            unregisterShortcut(id);
+            afterHandlerGone(id, () => {});
         }
     }
 
@@ -266,6 +305,8 @@ function applyConfig() {
 function stop() {
     if (stopped) return;
     stopped = true;
+    if (!started) return;
+    started = false;
     // KWin shares the QML engine, so these signal callbacks outlive the root object.
     options.configChanged.disconnect(applyConfig);
     workspace.windowAdded.disconnect(windowAdded);
@@ -277,8 +318,10 @@ function stop() {
         if (win && !win.deleted) win.skipTaskbar = false;
     }
     hidden = new Set();
+    Array.from(pinned.keys()).forEach(restoreWorkspaces);
     entries = Object.create(null);
     rows = [];
+    choosing = [];
     registered = Object.create(null);
     handlers = Object.create(null);
     pending = Object.create(null);
@@ -296,6 +339,23 @@ function start(host) {
     callDBus = host.callDBus;
     log = host.logMessage;
 
+    callDBus(KGA_SERVICE, "/component/kwin", "org.kde.kglobalaccel.Component", "shortcutNames", begin);
+}
+
+// Runs once kglobalaccel has listed its shortcuts, or without a list if it cannot.
+function begin(names) {
+    if (stopped) return;
+    started = true;
+
+    // Before any row registers: up to Plasma 6.6, kglobalaccel drops a key that another shortcut holds.
+    readEntries();
+    // names is a QML sequence, for which Array.isArray is false.
+    Array.from(names || []).forEach((name) => {
+        if (name.startsWith(Entries.SHORTCUT_PREFIX) && !entries[name]) {
+            log(`Kwake: dropping orphaned shortcut ${name}`);
+            unregisterShortcut(name);
+        }
+    });
     applyConfig();
     workspace.stackingOrder.forEach(watchWindow);
     // KWin doesn't reload a script on reconfigure, but configChanged fires and readConfig then returns the saved
@@ -303,20 +363,4 @@ function start(host) {
     options.configChanged.connect(applyConfig);
     workspace.windowAdded.connect(windowAdded);
     workspace.windowRemoved.connect(forgetWindow);
-
-    callDBus(
-        KGA_SERVICE,
-        "/component/kwin",
-        "org.kde.kglobalaccel.Component",
-        "shortcutNames",
-        (names) => {
-            if (stopped || !Array.isArray(names)) return;
-            names.forEach((name) => {
-                if (name.startsWith(Entries.SHORTCUT_PREFIX) && !entries[name]) {
-                    log(`Kwake: dropping orphaned shortcut ${name}`);
-                    unregisterShortcut(name);
-                }
-            });
-        }
-    );
 }

@@ -1,4 +1,6 @@
 #include <KConfigGroup>
+#include <KGlobalAccel>
+#include <KGlobalShortcutInfo>
 #include <KPluginFactory>
 #include <KQuickConfigModule>
 #include <KSharedConfig>
@@ -13,6 +15,9 @@
 #include <QJSEngine>
 #include <QJSValue>
 #include <QKeySequence>
+
+#include <limits>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -64,6 +69,8 @@ class KwakeKCM : public KQuickConfigModule
 {
     Q_OBJECT
     Q_PROPERTY(QString entries READ entries WRITE setEntries NOTIFY entriesChanged)
+    // Empty, or the part of the last save that failed: "config" or "shortcuts".
+    Q_PROPERTY(QString saveError READ saveError NOTIFY saveErrorChanged)
     Q_PROPERTY(bool detecting READ detecting NOTIFY detectingChanged)
 
 public:
@@ -80,6 +87,11 @@ public:
         return m_entries;
     }
 
+    QString saveError() const
+    {
+        return m_saveError;
+    }
+
     bool detecting() const
     {
         return m_detecting;
@@ -91,7 +103,7 @@ public:
             m_entries = entries;
             Q_EMIT entriesChanged();
         }
-        setNeedsSave(m_entries != m_saved);
+        setNeedsSave(m_entries != m_saved || !m_saveError.isEmpty());
         setRepresentsDefaults(m_entries.isEmpty());
     }
 
@@ -102,6 +114,7 @@ public:
         // reparse to pick up changes made outside this process.
         config->reparseConfiguration();
         m_saved = config->group(kConfigGroup).readEntry(kConfigKey, QString());
+        setSaveError(QString());
         setEntries(m_saved);
     }
 
@@ -110,6 +123,12 @@ public:
         auto config = KSharedConfig::openConfig(kConfigFile);
         config->group(kConfigGroup).writeEntry(kConfigKey, m_entries);
         config->sync();
+        // KConfig skips a locked key without an error, so check the file itself.
+        config->reparseConfiguration();
+        if (config->group(kConfigGroup).readEntry(kConfigKey, QString()) != m_entries) {
+            failSave(u"config"_s);
+            return;
+        }
 
         // KGlobalAccel keeps the keys it saved for a shortcut over the keys the
         // script registers with, so set the edited keys there. An unregister
@@ -117,17 +136,30 @@ public:
         // script then sees no change and never registers again.
         const QHash<QString, QString> before = shortcutsById(m_saved);
         const QHash<QString, QString> after = shortcutsById(m_entries);
-        for (auto it = after.cbegin(); it != after.cend(); ++it) {
-            if (before.contains(it.key()) && before.value(it.key()) == it.value()) {
-                continue;
+        // Up to Plasma 6.6, KGlobalAccel drops a key that another shortcut still
+        // holds, for good. Take the keys from every row that gives its key up
+        // before any row, also a new one the script registers, asks for them.
+        QList<std::pair<QString, QString>> updates;
+        for (auto it = before.cbegin(); it != before.cend(); ++it) {
+            if (!after.contains(it.key()) || after.value(it.key()) != it.value()) {
+                updates.append({it.key(), QString()});
             }
-            auto setKeys = QDBusMessage::createMethodCall(u"org.kde.kglobalaccel"_s, u"/kglobalaccel"_s, u"org.kde.KGlobalAccel"_s, u"setForeignShortcutKeys"_s);
-            setKeys.setArguments({QStringList{u"kwin"_s, it.key(), QString(), QString()}, QVariant::fromValue(toDBusKeys(it.value()))});
-            QDBusConnection::sessionBus().call(setKeys, QDBus::Block, 2000);
+        }
+        for (auto it = after.cbegin(); it != after.cend(); ++it) {
+            if (!before.contains(it.key()) || before.value(it.key()) != it.value()) {
+                updates.append({it.key(), it.value()});
+            }
+        }
+        for (const auto &[id, shortcut] : std::as_const(updates)) {
+            if (!setShortcutKeys(id, shortcut)) {
+                failSave(u"shortcuts"_s);
+                return;
+            }
         }
 
         m_saved = m_entries;
         setNeedsSave(false);
+        setSaveError(QString());
 
         QDBusConnection::sessionBus().send(
             QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"reconfigure"_s));
@@ -148,6 +180,24 @@ public:
         return sequence.toString(QKeySequence::PortableText);
     }
 
+    // The action outside Kwake that has the shortcut's key, or empty.
+    Q_INVOKABLE QString shortcutOwner(const QString &shortcut) const
+    {
+        const QKeySequence sequence = toSequence(shortcut);
+        if (sequence.isEmpty()) {
+            return {};
+        }
+        for (const auto match : {KGlobalAccel::Equal, KGlobalAccel::Shadows, KGlobalAccel::Shadowed}) {
+            const QList<KGlobalShortcutInfo> owners = KGlobalAccel::globalShortcutsByKey(sequence, match);
+            for (const KGlobalShortcutInfo &owner : owners) {
+                if (owner.componentUniqueName() != "kwin"_L1 || !owner.uniqueName().startsWith("kwake_"_L1)) {
+                    return u"%1 (%2)"_s.arg(owner.friendlyName(), owner.componentFriendlyName());
+                }
+            }
+        }
+        return {};
+    }
+
     // The same picker KWin Rules uses: KWin takes over the pointer until a
     // window is clicked.
     Q_INVOKABLE void detectWindow(const QString &requestId)
@@ -159,7 +209,11 @@ public:
         Q_EMIT detectingChanged();
 
         const auto message = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"queryWindowInfo"_s);
-        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
+        // KWin answers once the user has clicked or cancelled. D-Bus reads the
+        // largest int as no time limit; the default gives up after 25 seconds
+        // and then misses the click.
+        constexpr int noTimeout = std::numeric_limits<int>::max();
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, noTimeout), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, requestId](QDBusPendingCallWatcher *call) {
             call->deleteLater();
             m_detecting = false;
@@ -176,6 +230,28 @@ public:
     }
 
 private:
+    void setSaveError(const QString &error)
+    {
+        if (m_saveError != error) {
+            m_saveError = error;
+            Q_EMIT saveErrorChanged();
+        }
+    }
+
+    // m_saved stays as it was, so the next Apply does the whole save again.
+    void failSave(const QString &error)
+    {
+        setSaveError(error);
+        setNeedsSave(true);
+    }
+
+    bool setShortcutKeys(const QString &id, const QString &shortcut) const
+    {
+        auto setKeys = QDBusMessage::createMethodCall(u"org.kde.kglobalaccel"_s, u"/kglobalaccel"_s, u"org.kde.KGlobalAccel"_s, u"setForeignShortcutKeys"_s);
+        setKeys.setArguments({QStringList{u"kwin"_s, id, QString(), QString()}, QVariant::fromValue(toDBusKeys(shortcut))});
+        return QDBusConnection::sessionBus().call(setKeys, QDBus::Block, 2000).type() != QDBusMessage::ErrorMessage;
+    }
+
     QHash<QString, QString> shortcutsById(const QString &entries) const
     {
         const QString parser = u":/kcm/"_s + metaData().pluginId() + u"/entries.mjs"_s;
@@ -196,12 +272,14 @@ private:
 
 Q_SIGNALS:
     void entriesChanged();
+    void saveErrorChanged();
     void detectingChanged();
     void windowDetected(const QString &requestId, const QString &resourceClass);
 
 private:
     QString m_entries;
     QString m_saved;
+    QString m_saveError;
     bool m_detecting = false;
 };
 

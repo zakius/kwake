@@ -10,7 +10,7 @@ include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 
 find_package(Qt6 REQUIRED COMPONENTS Gui DBus Qml Quick)
-foreach(component CoreAddons Config KCMUtils)
+foreach(component CoreAddons Config GlobalAccel KCMUtils)
     find_package(KF6${component} REQUIRED)
 endforeach()
 
@@ -32,6 +32,7 @@ target_link_libraries(${script_id}
     Qt6::Qml
     KF6::ConfigCore
     KF6::CoreAddons
+    KF6::GlobalAccel
     KF6::KCMUtilsQuick
 )
 

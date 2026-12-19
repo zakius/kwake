@@ -9,6 +9,7 @@ process.on("exit", (code) => { if (code) console.error(`main.js self-check faile
 
 let config = "";
 let nextId = 0;
+let holdDestroyed = null;
 const messages = [];
 const signal = () => {
     const callbacks = [];
@@ -34,7 +35,10 @@ const workspace = {
     get stackingOrder() { return stackingList; },
     set stackingOrder(list) { stackingList = list; },
     activeWindow: null,
+    desktops: ["desktop 1", "desktop 2"],
     currentDesktop: "desktop 1",
+    activities: ["activity 1", "activity 2"],
+    currentActivity: "activity 1",
     windowAdded: addedSignal,
     windowRemoved: removedSignal,
 };
@@ -51,10 +55,10 @@ runtime.start({
         shortcuts[id] = handler;
         return handler;
     },
-    destroyShortcut: (_handler, done) => done(),
+    destroyShortcut: (_handler, done) => { if (holdDestroyed) holdDestroyed.push(done); else done(); },
     callDBus: (...args) => {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
-        if (callback) callback(true);
+        if (callback) callback();
     },
     options: { configChanged: configSignal },
 });
@@ -83,6 +87,22 @@ assert.deepStrictEqual([...term.desktops], []);
 assert.deepStrictEqual([...term.activities], []);
 assert.deepStrictEqual(chat.desktops, []);
 assert.deepStrictEqual(chat.activities, []);
+
+scenario("A window goes back to its own desktop and activity when its row is removed, or to the current ones if it has focus.");
+chat.desktops = ["desktop 2", "removed desktop"];
+chat.activities = ["activity 2"];
+shortcuts.kwake_Term.callback();
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], []);
+workspace.activeWindow = term;
+reload("");
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], ["desktop 2", "activity 2"]);
+assert.deepStrictEqual([...term.desktops, ...term.activities], ["desktop 1", "activity 1"]);
+chat.desktops = [];
+chat.activities = [];
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`\nChat | vesktop |  | Alt+1");
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`");
+assert.deepStrictEqual([...chat.desktops, ...chat.activities], []);
+reload("Term | com.mitchellh.ghostty |  | Ctrl+`\nChat | vesktop |  | Alt+1");
 
 scenario("Switching from one focused managed window to another never lets KWin hand focus to a third window on the way.");
 const bystander = win("unrelated");
@@ -260,6 +280,40 @@ workspace.activeWindow = appDialog;
 reload("Editor | editor | | Meta+3");
 assert.ok(appMain.skipTaskbar && !appDialog.skipTaskbar);
 
+scenario("Two rows share a window only until the general row can have one of its own.");
+const music = win("player2", "Music");
+workspace.stackingOrder.push(music);
+windowAdded(music);
+reload("Any | player2 | | Meta+1\nMusic | player2 | Music | Meta+2");
+shortcuts.kwake_Any.callback();
+assert.strictEqual(workspace.activeWindow, music);
+const podcast = win("player2", "Podcast");
+workspace.stackingOrder.push(podcast);
+windowAdded(podcast);
+assert.ok(podcast.skipTaskbar && music.skipTaskbar);
+shortcuts.kwake_Any.callback();
+assert.strictEqual(workspace.activeWindow, podcast);
+shortcuts.kwake_Music.callback();
+assert.strictEqual(workspace.activeWindow, music);
+
+scenario("A row moves from a dialog that opened first to the main window, and stays there when another dialog opens.");
+reload("Chooser | chooser | | Meta+1");
+const login = Object.assign(win("chooser", "Login"), { normalWindow: false, dialog: true });
+workspace.stackingOrder.push(login);
+windowAdded(login);
+assert.ok(login.skipTaskbar);
+const chooserMain = win("chooser", "Main");
+workspace.stackingOrder.push(chooserMain);
+windowAdded(chooserMain);
+assert.ok(chooserMain.skipTaskbar && !login.skipTaskbar);
+const about = Object.assign(win("chooser", "About"), { normalWindow: false, dialog: true });
+workspace.stackingOrder.push(about);
+windowAdded(about);
+workspace.activeWindow = null;
+shortcuts.kwake_Chooser.callback();
+assert.strictEqual(workspace.activeWindow, chooserMain);
+assert.ok(!about.skipTaskbar);
+
 scenario("A class change can select a window. A shortcut repairs its taskbar and workspace state.");
 const starting = win("launcher");
 workspace.stackingOrder.push(starting);
@@ -304,7 +358,18 @@ workspace.stackingOrder = workspace.stackingOrder.filter(w => w !== orphanWin);
 scenario("Stopping gives back the windows Kwake hid and disconnects every signal.");
 reload("Term | com.mitchellh.ghostty | | Meta+T\nPrivate | private | | Meta+P");
 assert.ok(term.skipTaskbar && alreadyHidden.skipTaskbar);
+term.desktops = ["desktop 2"];
+workspace.activeWindow = null;
+configChanged();
+assert.deepStrictEqual([...term.desktops], []);
+holdDestroyed = [];
+reload("Term | com.mitchellh.ghostty | | Meta+T");
+term.desktops = ["desktop 2"];
+configChanged();
+assert.strictEqual(holdDestroyed.length, 1);
 runtime.stop();
+holdDestroyed.forEach((done) => done());
+assert.deepStrictEqual([...term.desktops], ["desktop 1"]);
 assert.ok(!term.skipTaskbar && alreadyHidden.skipTaskbar && panel.skipTaskbar);
 configChanged();
 term.captionChanged.emit();

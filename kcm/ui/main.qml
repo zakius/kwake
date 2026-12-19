@@ -27,7 +27,7 @@ KCM.SimpleKCM {
         apps.clear()
         Entries.parseLines(text).forEach(row => {
             if (row.name) {
-                apps.append(Object.assign({ uid: nextUid++ }, row))
+                apps.append(Object.assign({ uid: nextUid++, takenBy: kcm.shortcutOwner(row.shortcut) }, row))
             }
         })
         collision = findCollision(formText())
@@ -61,6 +61,12 @@ KCM.SimpleKCM {
                 return i18n("An application without a name will not be saved; fill in its name or remove it.")
             }
         }
+        for (let i = 0; i < apps.count; ++i) {
+            const app = apps.get(i)
+            if (app.takenBy) {
+                return i18n("The shortcut of “%1” already belongs to “%2”, so it may not work. Choose a different one, or first remove it there in System Settings > Shortcuts.", clean(app.name), app.takenBy)
+            }
+        }
         return ""
     }
 
@@ -76,7 +82,7 @@ KCM.SimpleKCM {
     }
 
     function addApplication() {
-        apps.append({ uid: nextUid++, name: "", resourceClass: "", caption: "", shortcut: "" })
+        apps.append({ uid: nextUid++, name: "", resourceClass: "", caption: "", shortcut: "", takenBy: "" })
     }
 
     Component.onCompleted: {
@@ -116,6 +122,15 @@ KCM.SimpleKCM {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: i18n("Each shortcut controls one window until it closes. Window class is an exact match, ignoring case; use Detect Window to fill it in. The optional title filter matches part of the title. Other matching windows stay on the taskbar.")
+        }
+
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            visible: kcm.saveError !== ""
+            type: Kirigami.MessageType.Error
+            text: kcm.saveError === "config"
+                ? i18n("Your changes were not saved, because the KWin settings file (kwinrc) cannot be changed. Check that you can write to it.")
+                : i18n("Your changes were saved, but KDE's shortcut service did not answer, so they are not active yet. Click Apply to try again.")
         }
 
         Kirigami.InlineMessage {
@@ -170,7 +185,9 @@ KCM.SimpleKCM {
                             checkForConflictsAgainst: KQuickControls.ShortcutType.None
                             keySequence: kcm.toSequence(card.shortcut)
                             onKeySequenceModified: {
-                                apps.setProperty(card.index, "shortcut", kcm.toText(recorder.keySequence))
+                                const shortcut = kcm.toText(recorder.keySequence)
+                                apps.setProperty(card.index, "takenBy", kcm.shortcutOwner(shortcut))
+                                apps.setProperty(card.index, "shortcut", shortcut)
                                 root.commit()
                             }
                             Connections {

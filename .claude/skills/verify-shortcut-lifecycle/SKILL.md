@@ -28,12 +28,13 @@ The model, and the code each part stands for:
 
 - KWin's event loop runs one task at a time. Posted events (`handler.destroy()` deferred deletes, `Qt.callLater`) and incoming D-Bus messages interleave in any order.
 - A deferred delete emits `Component.destruction` first and then destroys the QAction, which sends `setInactive` (the order the comment in `destroyShortcut` relies on).
-- Creating a ShortcutHandler sends `register`. kglobalaccel keeps a saved binding over the keys an action registers with. So the settings page sets edited keys in kglobalaccel itself, and the script only re-creates the handler. The script unregisters a shortcut only when its row is gone.
+- Creating a ShortcutHandler sends `register`. kglobalaccel keeps a saved binding over the keys an action registers with. So the settings page sets edited keys in kglobalaccel itself, and the script only re-creates the handler. The script unregisters a shortcut only when its row is gone, and before it registers any new row. At start it waits for `shortcutNames` and unregisters shortcuts without a row first.
+- Up to Plasma 6.6, kglobalaccel leaves out a key that another shortcut holds, even an inactive one, and saves the shortcut without it. From 6.7 it keeps the key on both. The model uses the older rule, which is the stricter one.
 - D-Bus delivers to each destination in the order the bus daemon received the messages: one queue into kglobalaccel, one into KWin.
-- `KwakeKCM::save()` writes kwinrc, waits for `setForeignShortcutKeys` on every row whose keys changed or that is new, then sends `reconfigure`. `setForeignShortcutKeys` changes only a shortcut kglobalaccel already has. The check reads `kcm.cpp` to find how save writes to kglobalaccel. It also knows the `unregister` that older trees call, so it can replay them. It stops with an error if nothing matches.
+- `KwakeKCM::save()` writes kwinrc (a failed write or call stops it, which the model leaves out), takes the keys from every row that gives its key up, sets them on every row whose keys changed or that is new, waiting for each `setForeignShortcutKeys`, then sends `reconfigure`. `setForeignShortcutKeys` changes only a shortcut kglobalaccel already has. The check reads `kcm.cpp` to find how save writes to kglobalaccel. It also knows the `unregister` that older trees call, so it can replay them. It stops with an error if nothing matches.
 - KWin rereads kwinrc only when it handles `reconfigure`.
 
-Scenarios start with the script running and saved bindings in kglobalaccel, then apply one or two saves.
+Scenarios start with the script running and saved bindings in kglobalaccel, then apply one or two saves. `byHand` scenarios edit kwinrc without the settings page, so nothing releases keys in advance.
 
 ## Reading a result
 
@@ -49,13 +50,14 @@ A modeling error usually shows as a trace step the real system cannot take. Comp
 - `destroyShortcut` calling `onDestroyed()` at once instead of after `Component.destruction`: "kwake_A is bound to Meta+3 but inactive", the `setInactive` race that d14f6a9 fixed.
 - `main.js` without its `pending[id]` generation checks: a stale binding and a second live handler.
 - 8af9933, where the settings page unregisters edited shortcuts: "kwake_A has no binding in kglobalaccel" after a change and change back, or a remove and re-add, before KWin rereads kwinrc (issue #7).
+- 3.3.4, where neither side releases a key before another row asks for it: "kwake_B is bound to , not Meta+1" after a rename, and the same for swapped and shifted keys.
 
 ## Coverage record
 
-- `script/contents/code/main.js`: `applyConfig`, `afterHandlerGone`, `start`, `stop`, `unregisterShortcut`.
+- `script/contents/code/main.js`: `applyConfig`, `afterHandlerGone`, `start`, `begin`, `stop`, `unregisterShortcut`.
 - `script/contents/ui/Kwake.qml`: `registerShortcut`, `destroyShortcut`, `callDBus`.
 - `kcm/src/kcm.cpp`: `KwakeKCM::save`.
 
-Not covered: window matching and toggling, the KDE shortcut editor changing a binding, the script being disabled or reloaded while a save runs, and kglobalaccel behavior beyond `register`, `setInactive`, `setForeignShortcutKeys`, `unregister` and `shortcutNames`. A real kglobalaccel applies the keys from `setForeignShortcutKeys`: `tests/test_lifecycle.py` saves with Kwake disabled, then saves with it running, and waits for each new binding. The real KWin run in `tests/test_lifecycle.py` covers what this model leaves out.
+Not covered: window matching and toggling, the KDE shortcut editor changing a binding, the script being disabled or reloaded while a save runs, and kglobalaccel behavior beyond `register`, `setInactive`, `setForeignShortcutKeys`, `unregister` and `shortcutNames`. A real kglobalaccel applies the keys from `setForeignShortcutKeys`: `tests/test_lifecycle.py` saves with Kwake disabled, then saves with it running, including a swap, a rename and a removal that move a key, and waits for each new binding. The real KWin run in `tests/test_lifecycle.py` covers what this model leaves out.
 
-Last confirmed to describe the code at commit 6118898. When any covered function changes after that commit, check that the model list above still matches the code. Then rerun the check, and move this commit forward only once both agree.
+Last confirmed to describe the code at commit 9f2647c. When any covered function changes after that commit, check that the model list above still matches the code. Then rerun the check, and move this commit forward only once both agree.

@@ -80,7 +80,8 @@ shows the release of a file.
 ## Uninstall
 
 Remove a package with `sudo apt remove kwake` or `sudo dnf remove kwake`. This
-puts hidden windows back on the taskbar. Each user's list of applications stays
+puts hidden windows back on the taskbar and frees the shortcuts of every user
+who is logged in. Each user's list of applications stays
 in their `kwinrc`.
 
 Remove an install from `kwake.run` with:
@@ -99,7 +100,8 @@ remove it as well, add `--remove-system-plugin`. This needs root.
 - Press an application's shortcut to raise and focus its window. Kwake
   minimises the windows of the other applications in your list. Managed windows
   are kept on all virtual desktops and activities, so they follow you across
-  workspaces.
+  workspaces. When you remove a row or disable Kwake, its window goes back to
+  the desktops and activities it had, or to the current ones if it has focus.
 - Press the shortcut again while the window has focus to minimise it. Focus
   returns to the window outside your list that you used last.
 - If the application is not running, the shortcut does nothing. Kwake does not
@@ -111,7 +113,9 @@ it in. The optional title filter is a case-insensitive substring.
 When several windows match, Kwake picks the focused one, or else the topmost
 one. It keeps that window, even if its title changes, until the window closes.
 Then it picks again by the same rule. A change to a row's class or title filter
-also makes it pick again.
+also makes it pick again. A row gives up its window early in two cases: it has
+a dialog and the application's main window opens, or it shares a window with
+another row and a matching window that no row has opens.
 
 ### Taskbar
 
@@ -141,7 +145,8 @@ Each name becomes a shortcut id: `kwake_` followed by the name, with every
 character other than ASCII letters, digits, `_` and `-` replaced by `_`. If two
 names give the same id, Kwake uses only the first entry. If two entries have
 the same shortcut, it works only for the first, and the other entry behaves as
-if it had none. The settings page warns about both.
+if it had none. The settings page warns about both, and about a shortcut that
+another KDE action already has.
 
 ## Compatibility
 
@@ -170,7 +175,8 @@ Build tools on Debian and Ubuntu:
 ```sh
 sudo apt install build-essential cmake extra-cmake-modules \
     qt6-base-dev qt6-declarative-dev \
-    libkf6coreaddons-dev libkf6config-dev libkf6kcmutils-dev
+    libkf6coreaddons-dev libkf6config-dev libkf6globalaccel-dev \
+    libkf6kcmutils-dev
 ```
 
 On Fedora:
@@ -178,7 +184,8 @@ On Fedora:
 ```sh
 sudo dnf install gcc-c++ cmake extra-cmake-modules \
     qt6-qtbase-devel qt6-qtdeclarative-devel \
-    kf6-kcoreaddons-devel kf6-kconfig-devel kf6-kcmutils-devel
+    kf6-kcoreaddons-devel kf6-kconfig-devel kf6-kglobalaccel-devel \
+    kf6-kcmutils-devel
 ```
 
 Build from the repository root, then install the result:
