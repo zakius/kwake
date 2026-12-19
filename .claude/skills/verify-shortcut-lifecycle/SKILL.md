@@ -60,4 +60,4 @@ A modeling error usually shows as a trace step the real system cannot take. Comp
 
 Not covered: window matching and toggling, the KDE shortcut editor changing a binding, the script being disabled or reloaded while a save runs, and kglobalaccel behavior beyond `register`, `setInactive`, `setForeignShortcutKeys`, `unregister` and `shortcutNames`. A real kglobalaccel applies the keys from `setForeignShortcutKeys`: `tests/test_lifecycle.py` saves with Kwake disabled, then saves with it running, including a swap, a rename and a removal that move a key, and waits for each new binding. The real KWin run in `tests/test_lifecycle.py` covers what this model leaves out.
 
-Last confirmed to describe the code at commit d36ceca. When any covered function changes after that commit, check that the model list above still matches the code. Then rerun the check, and move this commit forward only once both agree.
+Last confirmed to describe the code at commit ea04491. When any covered function changes after that commit, check that the model list above still matches the code. Then rerun the check, and move this commit forward only once both agree.
