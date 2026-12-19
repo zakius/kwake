@@ -14,6 +14,8 @@
 #include <QJSValue>
 #include <QKeySequence>
 
+#include <limits>
+
 using namespace Qt::StringLiterals;
 
 namespace
@@ -164,7 +166,11 @@ public:
         Q_EMIT detectingChanged();
 
         const auto message = QDBusMessage::createMethodCall(u"org.kde.KWin"_s, u"/KWin"_s, u"org.kde.KWin"_s, u"queryWindowInfo"_s);
-        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message), this);
+        // KWin answers once the user has clicked or cancelled. D-Bus reads the
+        // largest int as no time limit; the default gives up after 25 seconds
+        // and then misses the click.
+        constexpr int noTimeout = std::numeric_limits<int>::max();
+        auto *watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(message, noTimeout), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, requestId](QDBusPendingCallWatcher *call) {
             call->deleteLater();
             m_detecting = false;
