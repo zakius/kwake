@@ -27,6 +27,9 @@ if [[ -z "$qdbus_cmd" ]]; then
     exit 1
 fi
 
+kwin_reached=1
+"$qdbus_cmd" org.kde.KWin /Scripting >/dev/null 2>&1 || kwin_reached=0
+
 echo "==> Releasing windows and shortcuts"
 kwriteconfig6 --file kwinrc --group Script-kwake --key Entries ""
 "$qdbus_cmd" org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
@@ -63,4 +66,12 @@ if [[ $REMOVE_SYSTEM_PLUGIN -eq 1 ]]; then
     echo "Done."
 else
     echo "Done. The shared settings page remains installed; pass --remove-system-plugin to remove it."
+fi
+if [[ $kwin_reached -eq 0 ]]; then
+    cat <<NOTE
+
+This could not reach KWin. If Plasma is running, log out and back in to get
+hidden windows back. Shortcuts named "Toggle ..." can stay under KWin in
+System Settings > Shortcuts; remove them there.
+NOTE
 fi

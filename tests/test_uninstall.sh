@@ -46,12 +46,19 @@ test -e "$tmp/plugins/kwin/effects/configs/kwake.so"
 
 # Without qdbus nothing can give windows and shortcuts back, so nothing is removed.
 mkdir "$tmp/no-qdbus"
-ln -s "$(command -v dirname)" "$(command -v uname)" "$tmp/bin/kwriteconfig6" "$tmp/no-qdbus/"
-if PATH="$tmp/no-qdbus" "$BASH" "$tmp/uninstall.sh" >/dev/null 2>&1; then exit 1; fi
+ln -s "$(command -v dirname)" "$(command -v uname)" "$tmp/bin/"{kwriteconfig6,rm,sleep} "$tmp/no-qdbus/"
+# The rm mock finds bash through PATH.
+ln -s "$BASH" "$tmp/no-qdbus/bash"
+ln -s "$(command -v env)" "$tmp/no-qdbus/env"
+if PATH="$tmp/no-qdbus" "$BASH" "$tmp/uninstall.sh" >/dev/null 2>"$tmp/stderr"; then exit 1; fi
+grep -q 'needs qdbus6' "$tmp/stderr"
 test -e "$tmp/data/kwin/scripts/kwake/sentinel"
 
-"$tmp/uninstall.sh" >/dev/null
+[[ $("$tmp/uninstall.sh") != *"could not reach KWin"* ]]
 test ! -e "$tmp/data/kwin/scripts/kwake/sentinel"
 test -e "$tmp/plugins/kwin/effects/configs/kwake.so"
 "$tmp/uninstall.sh" --remove-system-plugin >/dev/null
 test ! -e "$tmp/plugins/kwin/effects/configs/kwake.so"
+
+printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/qdbus6"
+[[ $("$tmp/uninstall.sh") == *"could not reach KWin"* ]]
