@@ -349,7 +349,8 @@ function begin(names) {
 
     // Before any row registers: up to Plasma 6.6, kglobalaccel drops a key that another shortcut holds.
     readEntries();
-    (Array.isArray(names) ? names : []).forEach((name) => {
+    // names is a QML sequence, for which Array.isArray is false.
+    Array.from(names || []).forEach((name) => {
         if (name.startsWith(Entries.SHORTCUT_PREFIX) && !entries[name]) {
             log(`Kwake: dropping orphaned shortcut ${name}`);
             unregisterShortcut(name);

@@ -58,7 +58,7 @@ runtime.start({
     destroyShortcut: (_handler, done) => { if (holdDestroyed) holdDestroyed.push(done); else done(); },
     callDBus: (...args) => {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
-        if (callback) callback(true);
+        if (callback) callback();
     },
     options: { configChanged: configSignal },
 });

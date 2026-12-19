@@ -123,7 +123,9 @@ function run(scenario, choices) {
         } else if (message.op === "unregister") {
             daemon.delete(message.id);
         } else if (message.op === "shortcutNames") {
-            const names = [...daemon.keys()];
+            // QML passes a D-Bus string list as a sequence object, which Array.isArray rejects.
+            const ids = [...daemon.keys()];
+            const names = Object.assign(Object.create(Array.prototype), ids, { length: ids.length });
             kwinBus.push({ label: "shortcutNames reply", fn: () => message.reply(names) });
             return;
         }
