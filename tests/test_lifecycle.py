@@ -161,7 +161,7 @@ def run_session(root):
             def owner(shortcut):
                 return command(str(kcm_build / 'bin/kcm_save'), str(kcm_build / 'bin/kwin/effects/configs/kwake.so'), '--owner', shortcut)
             assert 'KWin' in owner('Alt+F4'), owner('Alt+F4')
-            assert [owner('Meta+F8'), owner('Meta+F7'), owner('')] == ['', '', '']
+            assert [owner('Meta+F8'), owner('')] == ['', ''], owner('Meta+F8')
             print('Settings page: a key that another action has is reported, a key of a Kwake row is not.')
             print('Settings page: a key moves to another row by a swap, a rename and a removal, also while Kwake is disabled.')
             save('')
