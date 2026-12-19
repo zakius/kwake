@@ -144,7 +144,8 @@ Each name becomes a shortcut id: `kwake_` followed by the name, with every
 character other than ASCII letters, digits, `_` and `-` replaced by `_`. If two
 names give the same id, Kwake uses only the first entry. If two entries have
 the same shortcut, it works only for the first, and the other entry behaves as
-if it had none. The settings page warns about both.
+if it had none. The settings page warns about both, and about a shortcut that
+another KDE action already has.
 
 ## Compatibility
 
@@ -173,7 +174,8 @@ Build tools on Debian and Ubuntu:
 ```sh
 sudo apt install build-essential cmake extra-cmake-modules \
     qt6-base-dev qt6-declarative-dev \
-    libkf6coreaddons-dev libkf6config-dev libkf6kcmutils-dev
+    libkf6coreaddons-dev libkf6config-dev libkf6globalaccel-dev \
+    libkf6kcmutils-dev
 ```
 
 On Fedora:
@@ -181,7 +183,8 @@ On Fedora:
 ```sh
 sudo dnf install gcc-c++ cmake extra-cmake-modules \
     qt6-qtbase-devel qt6-qtdeclarative-devel \
-    kf6-kcoreaddons-devel kf6-kconfig-devel kf6-kcmutils-devel
+    kf6-kcoreaddons-devel kf6-kconfig-devel kf6-kglobalaccel-devel \
+    kf6-kcmutils-devel
 ```
 
 Build from the repository root, then install the result:

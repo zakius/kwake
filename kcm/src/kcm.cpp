@@ -1,4 +1,6 @@
 #include <KConfigGroup>
+#include <KGlobalAccel>
+#include <KGlobalShortcutInfo>
 #include <KPluginFactory>
 #include <KQuickConfigModule>
 #include <KSharedConfig>
@@ -176,6 +178,24 @@ public:
     Q_INVOKABLE QString toText(const QKeySequence &sequence) const
     {
         return sequence.toString(QKeySequence::PortableText);
+    }
+
+    // The action outside Kwake that has the shortcut's key, or empty.
+    Q_INVOKABLE QString shortcutOwner(const QString &shortcut) const
+    {
+        const QKeySequence sequence = toSequence(shortcut);
+        if (sequence.isEmpty()) {
+            return {};
+        }
+        for (const auto match : {KGlobalAccel::Equal, KGlobalAccel::Shadows, KGlobalAccel::Shadowed}) {
+            const QList<KGlobalShortcutInfo> owners = KGlobalAccel::globalShortcutsByKey(sequence, match);
+            for (const KGlobalShortcutInfo &owner : owners) {
+                if (owner.componentUniqueName() != "kwin"_L1 || !owner.uniqueName().startsWith("kwake_"_L1)) {
+                    return u"%1 (%2)"_s.arg(owner.friendlyName(), owner.componentFriendlyName());
+                }
+            }
+        }
+        return {};
     }
 
     // The same picker KWin Rules uses: KWin takes over the pointer until a

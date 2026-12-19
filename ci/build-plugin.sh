@@ -8,7 +8,7 @@ set -euo pipefail
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     build-essential cmake extra-cmake-modules clazy qt6-base-dev qt6-declarative-dev \
-    libkf6coreaddons-dev libkf6config-dev libkf6kcmutils-dev
+    libkf6coreaddons-dev libkf6config-dev libkf6globalaccel-dev libkf6kcmutils-dev
 
 # unused-result-check is left out: it crashes Debian 13's clazy 1.14.
 export CLAZY_CHECKS="level2,qproperty-type-mismatch,qt-keywords,signal-with-return-value,thread-with-slots,detaching-member,assert-with-side-effects"
