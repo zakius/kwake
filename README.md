@@ -80,7 +80,8 @@ shows the release of a file.
 ## Uninstall
 
 Remove a package with `sudo apt remove kwake` or `sudo dnf remove kwake`. This
-puts hidden windows back on the taskbar. Each user's list of applications stays
+puts hidden windows back on the taskbar and frees the shortcuts of every user
+who is logged in. Each user's list of applications stays
 in their `kwinrc`.
 
 Remove an install from `kwake.run` with:
