@@ -51,6 +51,8 @@ function afterHandlerGone(id, done) {
     if (handler) {
         dying[id] = [done];
         destroyShortcut(handler, () => {
+            // stop() can run before KWin deletes the handler.
+            if (stopped) return;
             const waiting = dying[id];
             delete dying[id];
             waiting.forEach((f) => f());

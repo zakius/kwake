@@ -9,6 +9,7 @@ process.on("exit", (code) => { if (code) console.error(`main.js self-check faile
 
 let config = "";
 let nextId = 0;
+let holdDestroyed = null;
 const messages = [];
 const signal = () => {
     const callbacks = [];
@@ -54,7 +55,7 @@ runtime.start({
         shortcuts[id] = handler;
         return handler;
     },
-    destroyShortcut: (_handler, done) => done(),
+    destroyShortcut: (_handler, done) => { if (holdDestroyed) holdDestroyed.push(done); else done(); },
     callDBus: (...args) => {
         const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
         if (callback) callback(true);
@@ -361,7 +362,13 @@ term.desktops = ["desktop 2"];
 workspace.activeWindow = null;
 configChanged();
 assert.deepStrictEqual([...term.desktops], []);
+holdDestroyed = [];
+reload("Term | com.mitchellh.ghostty | | Meta+T");
+term.desktops = ["desktop 2"];
+configChanged();
+assert.strictEqual(holdDestroyed.length, 1);
 runtime.stop();
+holdDestroyed.forEach((done) => done());
 assert.deepStrictEqual([...term.desktops], ["desktop 1"]);
 assert.ok(!term.skipTaskbar && alreadyHidden.skipTaskbar && panel.skipTaskbar);
 configChanged();
