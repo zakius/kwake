@@ -21,23 +21,27 @@ for candidate in qdbus6 qdbus-qt6 qdbus; do
     if have "$candidate"; then qdbus_cmd="$candidate"; break; fi
 done
 
-if [[ -n "$qdbus_cmd" ]]; then
-    echo "==> Releasing windows and shortcuts"
-    kwriteconfig6 --file kwinrc --group Script-kwake --key Entries ""
-    "$qdbus_cmd" org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
-    sleep 2
-
-    echo "==> Unloading the script"
-    "$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript kwake >/dev/null 2>&1 || true
-
-    while IFS= read -r name; do
-        [[ -n "$name" ]] || continue
-        echo "    dropping shortcut $name"
-        "$qdbus_cmd" org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.unregister \
-            kwin "$name" >/dev/null 2>&1 || true
-    done < <("$qdbus_cmd" org.kde.kglobalaccel /component/kwin \
-        org.kde.kglobalaccel.Component.shortcutNames 2>/dev/null | grep '^kwake_' || true)
+if [[ -z "$qdbus_cmd" ]]; then
+    echo "error: uninstalling needs qdbus6 to give hidden windows and shortcuts back; nothing was removed." >&2
+    echo "       Install the Qt 6 tools package of your distribution and run this again." >&2
+    exit 1
 fi
+
+echo "==> Releasing windows and shortcuts"
+kwriteconfig6 --file kwinrc --group Script-kwake --key Entries ""
+"$qdbus_cmd" org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
+sleep 2
+
+echo "==> Unloading the script"
+"$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript kwake >/dev/null 2>&1 || true
+
+while IFS= read -r name; do
+    [[ -n "$name" ]] || continue
+    echo "    dropping shortcut $name"
+    "$qdbus_cmd" org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.unregister \
+        kwin "$name" >/dev/null 2>&1 || true
+done < <("$qdbus_cmd" org.kde.kglobalaccel /component/kwin \
+    org.kde.kglobalaccel.Component.shortcutNames 2>/dev/null | grep '^kwake_' || true)
 
 echo "==> Removing per-user files"
 rm -rf "$SCRIPT_DIR"
