@@ -232,6 +232,20 @@ function windowAdded(win) {
     checkUnsettled(win, false);
 }
 
+// Whether win is owner, or a dialog of it at any depth.
+function belongsTo(win, owner) {
+    while (win && win !== owner) win = win.transientFor;
+    return Boolean(win);
+}
+
+// KWin minimises a window's dialogs with it, except modal ones. They come back with the window.
+function minimizeWithDialogs(win, modals) {
+    win.minimized = true;
+    for (let i = 0; i < modals.length; ++i) {
+        if (belongsTo(modals[i], win)) modals[i].minimized = true;
+    }
+}
+
 function toggleWindow(id) {
     if (stopped) return;
     const entry = entries[id];
@@ -259,16 +273,19 @@ function toggleWindow(id) {
 
     // Activate before minimising others when switching. When hiding, minimise
     // the focused window last so KWin returns focus outside the managed list.
-    const focused = workspace.activeWindow === target;
+    const focused = belongsTo(workspace.activeWindow, target);
+    const modals = workspace.stackingOrder.filter((win) => win.modal && !win.deleted);
     if (!focused) {
         target.minimized = false;
         workspace.activeWindow = target;
     }
     for (let i = 0; i < rows.length; ++i) {
         const win = rows[i].window;
-        if (win && win !== target) win.minimized = true;
+        if (!win || win === target) continue;
+        // Minimising the window that a dialog belongs to would hide the dialog too.
+        if (focused || !belongsTo(target, win)) minimizeWithDialogs(win, modals);
     }
-    if (focused) target.minimized = true;
+    if (focused) minimizeWithDialogs(target, modals);
 }
 
 function applyConfig() {
