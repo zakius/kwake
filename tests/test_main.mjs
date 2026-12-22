@@ -349,6 +349,16 @@ assert.strictEqual(workspace.activeWindow, late);
 assert.ok(late.skipTaskbar);
 windowAdded(late);
 
+scenario("Closing a window that no row has does not look through the open windows again.");
+const popup = win("tooltip");
+windowAdded(popup);
+const openWindows = stackingList;
+let lookups = 0;
+Object.defineProperty(workspace, "stackingOrder", { configurable: true, get() { ++lookups; return openWindows; }, set(list) { stackingList = list; } });
+windowRemoved(popup);
+assert.strictEqual(lookups, 0);
+Object.defineProperty(workspace, "stackingOrder", { configurable: true, get() { return stackingList; }, set(list) { stackingList = list; } });
+
 scenario("Closing a window disconnects its listeners immediately, and stop() disconnects watched windows even if they are no longer in workspace.stackingOrder.");
 const orphanWin = win("orphan", "temp");
 workspace.stackingOrder.push(orphanWin);

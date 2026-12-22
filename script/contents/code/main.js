@@ -111,7 +111,13 @@ function forgetWindow(win) {
     unwatchWindow(win);
     hidden.delete(win);
     pinned.delete(win);
-    refreshTaskbarState(win);
+    // KWin also reports every closed tooltip and menu. Only a row that loses its window needs another one.
+    for (let i = 0; i < rows.length; ++i) {
+        if (rows[i].window === win) {
+            refreshTaskbarState(win);
+            return;
+        }
+    }
 }
 
 function refreshTaskbarState(removed) {
