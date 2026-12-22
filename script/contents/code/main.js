@@ -69,24 +69,29 @@ function isManageableWindow(win) {
     return Boolean(win && !win.deleted && (win.normalWindow || win.dialog));
 }
 
+// On Wayland, KWin gives a dialog the normal window type, so a parent also marks one.
+function isMainWindow(win) {
+    return win.normalWindow && !win.transient;
+}
+
 function findWindow(entry, windows, claimed) {
     let matches = windows.filter((win) => {
         if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
         if (!win.normalWindow && !win.dialog) return false;
         return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
     });
-    // A row that has a window gives it up only for a normal window that no other row has.
-    if (entry.window) matches = matches.filter((win) => win.normalWindow && !claimed.has(win));
+    // A row that has a window gives it up only for a main window that no other row has.
+    if (entry.window) matches = matches.filter((win) => isMainWindow(win) && !claimed.has(win));
     if (!matches.length) return;
-    const normal = matches.filter((win) => win.normalWindow);
-    const byType = normal.length ? normal : matches;
+    const main = matches.filter(isMainWindow);
+    const byType = main.length ? main : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
     const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
     const chosen = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
     entry.window = chosen;
-    entry.settled = chosen.normalWindow && !claimed.has(chosen);
+    entry.settled = isMainWindow(chosen) && !claimed.has(chosen);
     claimed.add(chosen);
 }
 
@@ -129,7 +134,7 @@ function refreshTaskbarState(removed) {
     for (let i = 0; i < choosing.length; ++i) {
         const entry = choosing[i];
         if (!liveWindows.has(entry.window)) entry.window = undefined;
-        entry.settled = Boolean(entry.window && entry.window.normalWindow && !claimed.has(entry.window));
+        entry.settled = Boolean(entry.window && isMainWindow(entry.window) && !claimed.has(entry.window));
         if (entry.window) claimed.add(entry.window);
         if (!entry.settled) unsettled.push(entry);
     }

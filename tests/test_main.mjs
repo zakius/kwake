@@ -359,6 +359,16 @@ windowRemoved(popup);
 assert.strictEqual(lookups, 0);
 Object.defineProperty(workspace, "stackingOrder", { configurable: true, get() { return stackingList; }, set(list) { stackingList = list; } });
 
+scenario("A dialog of the application is no main window, also on Wayland, where KWin calls it a normal window.");
+const studio = win("studio", "Project");
+const studioDialog = Object.assign(win("studio", "Preferences"), { transient: true, transientFor: studio });
+workspace.stackingOrder.push(studio, studioDialog);
+windowAdded(studio);
+windowAdded(studioDialog);
+workspace.activeWindow = studioDialog;
+reload("Studio | studio | | Meta+S");
+assert.ok(studio.skipTaskbar && !studioDialog.skipTaskbar);
+
 scenario("Closing a window disconnects its listeners immediately, and stop() disconnects watched windows even if they are no longer in workspace.stackingOrder.");
 const orphanWin = win("orphan", "temp");
 workspace.stackingOrder.push(orphanWin);
