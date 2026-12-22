@@ -101,7 +101,8 @@ remove it as well, add `--remove-system-plugin`. This needs root.
   minimises the windows of the other applications in your list. Managed windows
   are kept on all virtual desktops and activities, so they follow you across
   workspaces. When you remove a row or disable Kwake, its window goes back to
-  the desktops and activities it had, or to the current ones if it has focus.
+  the desktops and activities it had, or to the current ones if it has focus or
+  its own no longer exist.
 - Press the shortcut again while the window has focus to minimise it. Focus
   returns to the window outside your list that you used last.
 - If the application is not running, the shortcut does nothing. Kwake does not

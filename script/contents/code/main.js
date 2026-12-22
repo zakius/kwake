@@ -191,14 +191,15 @@ function restoreWorkspaces(win) {
     pinned.delete(win);
     if (win.deleted) return;
     // The window in use stays in front of the user, also while an update reloads the script.
+    // An empty list would keep a window whose own desktops are gone on all of them.
     const active = win === workspace.activeWindow;
     if (original.desktops) {
-        const desktops = active ? [workspace.currentDesktop] : original.desktops;
-        win.desktops = desktops.filter((desktop) => workspace.desktops.includes(desktop));
+        const left = original.desktops.filter((desktop) => workspace.desktops.includes(desktop));
+        win.desktops = active || !left.length ? [workspace.currentDesktop] : left;
     }
     if (original.activities) {
-        const activities = active ? [workspace.currentActivity] : original.activities;
-        win.activities = activities.filter((activity) => workspace.activities.includes(activity));
+        const left = original.activities.filter((activity) => workspace.activities.includes(activity));
+        win.activities = active || !left.length ? [workspace.currentActivity] : left;
     }
 }
 

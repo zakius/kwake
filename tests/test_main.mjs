@@ -395,6 +395,18 @@ assert.strictEqual(workspace.activeWindow, studioDialog);
 assert.ok(!studio.minimized && !studioDialog.minimized && !about2.minimized);
 workspace.stackingOrder = workspace.stackingOrder.filter((w) => ![studio, studioDialog, about2, foreignDialog].includes(w));
 
+scenario("A window whose own desktop and activity were removed goes to the current ones instead of staying on all.");
+const homeless = win("homeless");
+homeless.desktops = ["removed desktop"];
+homeless.activities = ["removed activity"];
+workspace.stackingOrder.push(homeless);
+windowAdded(homeless);
+workspace.activeWindow = null;
+reload("Homeless | homeless | | Meta+H");
+assert.deepStrictEqual([...homeless.desktops, ...homeless.activities], []);
+reload("");
+assert.deepStrictEqual([...homeless.desktops, ...homeless.activities], ["desktop 1", "activity 1"]);
+
 scenario("Closing a window disconnects its listeners immediately, and stop() disconnects watched windows even if they are no longer in workspace.stackingOrder.");
 const orphanWin = win("orphan", "temp");
 workspace.stackingOrder.push(orphanWin);
