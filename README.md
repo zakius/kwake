@@ -101,7 +101,8 @@ remove it as well, add `--remove-system-plugin`. This needs root.
   minimises the windows of the other applications in your list. Managed windows
   are kept on all virtual desktops and activities, so they follow you across
   workspaces. When you remove a row or disable Kwake, its window goes back to
-  the desktops and activities it had, or to the current ones if it has focus.
+  the desktops and activities it had, or to the current ones if it has focus or
+  its own no longer exist.
 - Press the shortcut again while the window has focus to minimise it. Focus
   returns to the window outside your list that you used last.
 - If the application is not running, the shortcut does nothing. Kwake does not
@@ -113,9 +114,10 @@ it in. The optional title filter is a case-insensitive substring.
 When several windows match, Kwake picks the focused one, or else the topmost
 one. It keeps that window, even if its title changes, until the window closes.
 Then it picks again by the same rule. A change to a row's class or title filter
-also makes it pick again. A row gives up its window early in two cases: it has
-a dialog and the application's main window opens, or it shares a window with
-another row and a matching window that no row has opens.
+also makes it pick again. A row gives up its window early in three cases: the
+window's class changes, it has a dialog and the application's main window
+opens, or it shares a window with another row and a matching window that no row
+has opens.
 
 ### Taskbar
 

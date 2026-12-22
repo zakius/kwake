@@ -69,34 +69,55 @@ function isManageableWindow(win) {
     return Boolean(win && !win.deleted && (win.normalWindow || win.dialog));
 }
 
+// On Wayland, KWin gives a dialog the normal window type, so a parent also marks one.
+function isMainWindow(win) {
+    return win.normalWindow && !win.transient;
+}
+
 function findWindow(entry, windows, claimed) {
     let matches = windows.filter((win) => {
         if (win.resourceClass.toLowerCase() !== entry.resourceClassLower) return false;
         if (!win.normalWindow && !win.dialog) return false;
         return !entry.captionLower || win.caption.toLowerCase().includes(entry.captionLower);
     });
-    // A row that has a window gives it up only for a normal window that no other row has.
-    if (entry.window) matches = matches.filter((win) => win.normalWindow && !claimed.has(win));
+    // A row that has a window gives it up only for a main window that no other row has.
+    if (entry.window) matches = matches.filter((win) => isMainWindow(win) && !claimed.has(win));
     if (!matches.length) return;
-    const normal = matches.filter((win) => win.normalWindow);
-    const byType = normal.length ? normal : matches;
+    const main = matches.filter(isMainWindow);
+    const byType = main.length ? main : matches;
     const minimizable = byType.filter((win) => win.minimizable !== false);
     const preferred = minimizable.length ? minimizable : byType;
     const unclaimed = preferred.filter((win) => !claimed.has(win));
     const pool = unclaimed.length ? unclaimed : preferred;
     const chosen = pool.find((win) => win === workspace.activeWindow) || pool[pool.length - 1];
     entry.window = chosen;
-    entry.settled = chosen.normalWindow && !claimed.has(chosen);
+    entry.settled = isMainWindow(chosen) && !claimed.has(chosen);
     claimed.add(chosen);
 }
 
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
     const onCaption = () => checkUnsettled(win, true);
-    const onClass = () => checkUnsettled(win, false);
+    const onClass = () => {
+        releaseChangedClass(win);
+        checkUnsettled(win, false);
+    };
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
+}
+
+// LibreOffice, for one, changes a window's class with the document that it shows.
+function releaseChangedClass(win) {
+    let released = false;
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        if (entry.window === win && win.resourceClass.toLowerCase() !== entry.resourceClassLower) {
+            entry.window = undefined;
+            released = true;
+        }
+    }
+    if (released) refreshTaskbarState();
 }
 
 function unwatchWindow(win) {
@@ -111,7 +132,13 @@ function forgetWindow(win) {
     unwatchWindow(win);
     hidden.delete(win);
     pinned.delete(win);
-    refreshTaskbarState(win);
+    // KWin also reports every closed tooltip and menu. Only a row that loses its window needs another one.
+    for (let i = 0; i < rows.length; ++i) {
+        if (rows[i].window === win) {
+            refreshTaskbarState(win);
+            return;
+        }
+    }
 }
 
 function refreshTaskbarState(removed) {
@@ -123,7 +150,7 @@ function refreshTaskbarState(removed) {
     for (let i = 0; i < choosing.length; ++i) {
         const entry = choosing[i];
         if (!liveWindows.has(entry.window)) entry.window = undefined;
-        entry.settled = Boolean(entry.window && entry.window.normalWindow && !claimed.has(entry.window));
+        entry.settled = Boolean(entry.window && isMainWindow(entry.window) && !claimed.has(entry.window));
         if (entry.window) claimed.add(entry.window);
         if (!entry.settled) unsettled.push(entry);
     }
@@ -180,14 +207,15 @@ function restoreWorkspaces(win) {
     pinned.delete(win);
     if (win.deleted) return;
     // The window in use stays in front of the user, also while an update reloads the script.
+    // An empty list would keep a window whose own desktops are gone on all of them.
     const active = win === workspace.activeWindow;
     if (original.desktops) {
-        const desktops = active ? [workspace.currentDesktop] : original.desktops;
-        win.desktops = desktops.filter((desktop) => workspace.desktops.includes(desktop));
+        const left = original.desktops.filter((desktop) => workspace.desktops.includes(desktop));
+        win.desktops = active || !left.length ? [workspace.currentDesktop] : left;
     }
     if (original.activities) {
-        const activities = active ? [workspace.currentActivity] : original.activities;
-        win.activities = activities.filter((activity) => workspace.activities.includes(activity));
+        const left = original.activities.filter((activity) => workspace.activities.includes(activity));
+        win.activities = active || !left.length ? [workspace.currentActivity] : left;
     }
 }
 
@@ -221,6 +249,20 @@ function windowAdded(win) {
     checkUnsettled(win, false);
 }
 
+// Whether win is owner, or a dialog of it at any depth.
+function belongsTo(win, owner) {
+    while (win && win !== owner) win = win.transientFor;
+    return Boolean(win);
+}
+
+// KWin minimises a window's dialogs with it, except modal ones. They come back with the window.
+function minimizeWithDialogs(win, modals) {
+    win.minimized = true;
+    for (let i = 0; i < modals.length; ++i) {
+        if (belongsTo(modals[i], win)) modals[i].minimized = true;
+    }
+}
+
 function toggleWindow(id) {
     if (stopped) return;
     const entry = entries[id];
@@ -248,16 +290,19 @@ function toggleWindow(id) {
 
     // Activate before minimising others when switching. When hiding, minimise
     // the focused window last so KWin returns focus outside the managed list.
-    const focused = workspace.activeWindow === target;
+    const focused = belongsTo(workspace.activeWindow, target);
+    const modals = workspace.stackingOrder.filter((win) => win.modal && !win.deleted);
     if (!focused) {
         target.minimized = false;
         workspace.activeWindow = target;
     }
     for (let i = 0; i < rows.length; ++i) {
         const win = rows[i].window;
-        if (win && win !== target) win.minimized = true;
+        if (!win || win === target) continue;
+        // Minimising the window that a dialog belongs to would hide the dialog too.
+        if (focused || !belongsTo(target, win)) minimizeWithDialogs(win, modals);
     }
-    if (focused) target.minimized = true;
+    if (focused) minimizeWithDialogs(target, modals);
 }
 
 function applyConfig() {

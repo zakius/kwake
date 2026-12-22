@@ -27,13 +27,22 @@ if [[ -z "$qdbus_cmd" ]]; then
     exit 1
 fi
 
+kwake_shortcuts() {
+    "$qdbus_cmd" org.kde.kglobalaccel /component/kwin \
+        org.kde.kglobalaccel.Component.shortcutNames 2>/dev/null | grep '^kwake_' || true
+}
+
 kwin_reached=1
 "$qdbus_cmd" org.kde.KWin /Scripting >/dev/null 2>&1 || kwin_reached=0
 
 echo "==> Releasing windows and shortcuts"
 kwriteconfig6 --file kwinrc --group Script-kwake --key Entries ""
 "$qdbus_cmd" org.kde.KWin /KWin org.kde.KWin.reconfigure >/dev/null 2>&1 || true
-sleep 2
+# The running script drops its shortcuts once it has read the empty list.
+for _ in {1..20}; do
+    [[ -n $(kwake_shortcuts) ]] || break
+    sleep 0.1
+done
 
 echo "==> Unloading the script"
 "$qdbus_cmd" org.kde.KWin /Scripting org.kde.kwin.Scripting.unloadScript kwake >/dev/null 2>&1 || true
@@ -43,8 +52,7 @@ while IFS= read -r name; do
     echo "    dropping shortcut $name"
     "$qdbus_cmd" org.kde.kglobalaccel /kglobalaccel org.kde.KGlobalAccel.unregister \
         kwin "$name" >/dev/null 2>&1 || true
-done < <("$qdbus_cmd" org.kde.kglobalaccel /component/kwin \
-    org.kde.kglobalaccel.Component.shortcutNames 2>/dev/null | grep '^kwake_' || true)
+done < <(kwake_shortcuts)
 
 echo "==> Removing per-user files"
 rm -rf "$SCRIPT_DIR"
