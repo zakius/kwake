@@ -98,10 +98,26 @@ function findWindow(entry, windows, claimed) {
 function watchWindow(win) {
     if (stopped || !isManageableWindow(win) || watched.has(win)) return;
     const onCaption = () => checkUnsettled(win, true);
-    const onClass = () => checkUnsettled(win, false);
+    const onClass = () => {
+        releaseChangedClass(win);
+        checkUnsettled(win, false);
+    };
     win.captionChanged.connect(onCaption);
     win.windowClassChanged.connect(onClass);
     watched.set(win, { onCaption, onClass });
+}
+
+// LibreOffice, for one, changes a window's class with the document that it shows.
+function releaseChangedClass(win) {
+    let released = false;
+    for (let i = 0; i < rows.length; ++i) {
+        const entry = rows[i];
+        if (entry.window === win && win.resourceClass.toLowerCase() !== entry.resourceClassLower) {
+            entry.window = undefined;
+            released = true;
+        }
+    }
+    if (released) refreshTaskbarState();
 }
 
 function unwatchWindow(win) {

@@ -407,6 +407,22 @@ assert.deepStrictEqual([...homeless.desktops, ...homeless.activities], []);
 reload("");
 assert.deepStrictEqual([...homeless.desktops, ...homeless.activities], ["desktop 1", "activity 1"]);
 
+scenario("A row gives its window up when the window's class changes to another one.");
+const office = win("office-writer");
+workspace.stackingOrder.push(office);
+windowAdded(office);
+reload("Writer | office-writer | | Meta+W\nCalc | office-calc | | Meta+C");
+assert.ok(office.skipTaskbar);
+office.resourceClass = "office-calc";
+office.windowClassChanged.emit();
+const letter = win("office-writer");
+workspace.stackingOrder.push(letter);
+windowAdded(letter);
+shortcuts.kwake_Writer.callback();
+assert.strictEqual(workspace.activeWindow, letter);
+shortcuts.kwake_Calc.callback();
+assert.strictEqual(workspace.activeWindow, office);
+
 scenario("Closing a window disconnects its listeners immediately, and stop() disconnects watched windows even if they are no longer in workspace.stackingOrder.");
 const orphanWin = win("orphan", "temp");
 workspace.stackingOrder.push(orphanWin);
